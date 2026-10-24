@@ -14,6 +14,8 @@ struct rsc_table {
 struct rsc_table pru_remoteproc_ResourceTable = {1, 0, {0, 0}};
 
 #define TSCTR (*(volatile uint32_t *)(0x00030000)) /* shared ICSS eCAP */
+#define SYSCFG (*(volatile uint32_t *)(0x00026004)) /* ICSS CFG */
+#define STANDBY_INIT (1u << 4)
 #define CPSW_STATS 0x4A100900
 #define RXGOOD (*(volatile uint32_t *)(CPSW_STATS + 0x00))
 #define TXGOOD (*(volatile uint32_t *)(CPSW_STATS + 0x34))
@@ -35,6 +37,8 @@ volatile struct pktts *P = (volatile struct pktts *)0x1000; /* ARM: 0x4A303000 *
 
 void main(void) {
   uint32_t last_r, last_x, i, r, x, t, s;
+  /* own the OCP master enable: CPSW reads stall until it clears, PRU0 may boot later */
+  SYSCFG &= ~STANDBY_INIT;
   for (i = 0; i < sizeof(struct pktts) / 4; i++)
     ((volatile uint32_t *)P)[i] = 0;
   last_r = RXGOOD;
