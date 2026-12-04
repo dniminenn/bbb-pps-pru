@@ -1,0 +1,88 @@
+# Operation
+
+## Boot
+
+U-Boot on the SD card is unchanged. Its `uEnv.txt` ([`hook/uEnv-clock.txt`](../boot/hook/uEnv-clock.txt))
+loads `/bareboot.bin` from the first partition and jumps to it. The Linux install on
+the same card stays as it was and is the fallback. It is the system on the
+[`legacy`](https://github.com/dniminenn/bbb-pps-pru/tree/legacy) branch.
+
+The hook and the image talk through a register that survives a warm reset, RTC
+SCRATCH0:
+
+| The hook finds | It boots |
+|----------------|----------|
+| nothing (power on) | the image |
+| a mark of a run that had been spoken to | the image |
+| a mark of a run that ended before anyone spoke to it | Linux |
+| its own mark, which the image replaces as soon as it runs | Linux |
+| a request for Linux | Linux, once |
+
+So a broken image costs one failed boot and leaves the board on Linux, where `ssh`
+works. The values that led there are on the kernel command line as `bareboot.s0` and
+`bareboot.s1`.
+
+The image arms the watchdog. It resets itself when no frame arrived for ten minutes,
+or nobody spoke to it for an hour. A run that was never spoken to resets after fifteen
+minutes: to Linux if it had a link, to the image again if the network never came up.
+
+## Build and install
+
+clang, lld and the LLVM binutils build the image. `pasm`, TI's PRU assembler, is
+fetched and built at a pinned commit.
+
+```bash
+cd fw
+cp config.local.h.example config.local.h   # address, command token
+make            # build/fw.bin
+make test       # host tests
+make -C ../pru test
+```
+
+With the board running Linux:
+
+```bash
+BB_HOST=debian@192.168.1.123 boot/bbclock.sh install
+```
+
+It copies the image and the hook to the first partition and reboots into the image.
+`bbclock.sh linux` brings Linux back once; the next reboot starts the image again.
+`bbclock.sh remove` takes the hook away.
+
+## Statistics and commands
+
+UDP port 9123. A one-letter datagram is answered with a page of `key value` lines:
+
+| Letter | Page |
+|--------|------|
+| `s` | board, link, frame counters, last reset |
+| `c` | time stamp unit |
+| `g` | receiver, pulses, clock fit |
+| `h` | holdover, DS3231, table store |
+| `n` | NTP, PTP, transmit grid |
+| `q` | PRUs, timed sends |
+
+Commands carry the token from `config.local.h`:
+
+| Datagram | Effect |
+|----------|--------|
+| `R <token>` | warm reset |
+| `L <token>` | warm reset into Linux, once |
+| `S <token>` | save the learned table now |
+| `H <token> <seconds>` | act as if the pulses stopped for that long |
+| `W <token>` | stop feeding the watchdog |
+
+[`tools/bbudp.py`](../tools/bbudp.py) sends them.
+
+## Metrics
+
+[`exporter/bbbclock_exporter.py`](../exporter/bbbclock_exporter.py) runs on
+another machine. On each scrape it asks for the pages and serves every numeric key as
+`bbbclock_<key>`, and the common ones under the names the ESP32 clock's exporter uses.
+[`exporter/dashboard.py`](../exporter/dashboard.py) writes the Grafana dashboard:
+
+```bash
+python3 exporter/dashboard.py <datasource uid> <clock_host label> > clock.json
+```
+
+[Hardware](hardware.md) | [Design](design.md) | [README](../README.md)

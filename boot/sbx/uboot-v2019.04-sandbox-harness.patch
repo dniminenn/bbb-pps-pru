@@ -1,0 +1,164 @@
+diff --git a/arch/sandbox/dts/sandbox.dts b/arch/sandbox/dts/sandbox.dts
+index a41b5f0..9fddc70 100644
+--- a/arch/sandbox/dts/sandbox.dts
++++ b/arch/sandbox/dts/sandbox.dts
+@@ -12,6 +12,11 @@
+ 		pci0 = &pci;
+ 		rtc0 = &rtc_0;
+ 		axi0 = &axi;
++		mmc0 = &bb_mmc0;
++	};
++
++	bb_mmc0: bb-mmc0 {
++		compatible = "sandbox,mmc";
+ 	};
+ 
+ 	chosen {
+diff --git a/arch/sandbox/include/asm/sdl.h b/arch/sandbox/include/asm/sdl.h
+index 1027b59..c45dbdd 100644
+--- a/arch/sandbox/include/asm/sdl.h
++++ b/arch/sandbox/include/asm/sdl.h
+@@ -104,7 +104,7 @@ static inline int sandbox_sdl_sound_start(uint frequency)
+ 	return -ENODEV;
+ }
+ 
+-int sandbox_sdl_sound_play(const void *data, uint count)
++static inline int sandbox_sdl_sound_play(const void *data, uint count)
+ {
+ 	return -ENODEV;
+ }
+@@ -114,7 +114,7 @@ static inline int sandbox_sdl_sound_stop(void)
+ 	return -ENODEV;
+ }
+ 
+-int sandbox_sdl_sound_init(int rate, int channels)
++static inline int sandbox_sdl_sound_init(int rate, int channels)
+ {
+ 	return -ENODEV;
+ }
+diff --git a/cmd/boot.c b/cmd/boot.c
+index 9150fce..6ed3e58 100644
+--- a/cmd/boot.c
++++ b/cmd/boot.c
+@@ -9,6 +9,9 @@
+  */
+ #include <common.h>
+ #include <command.h>
++#include <os.h>
++#include <environment.h>
++#include <mapmem.h>
+ #include <net.h>
+ 
+ #ifdef CONFIG_CMD_GO
+@@ -18,7 +21,12 @@ __attribute__((weak))
+ unsigned long do_go_exec(ulong (*entry)(int, char * const []), int argc,
+ 				 char * const argv[])
+ {
+-	return entry (argc, argv);
++	printf("BBTEST: go reached; s0(0x10e3e060)=%08x; image word@0x20=%08x; sandbox exits(3)\n",
++	       *(u32 *)map_sysmem(0x10e3e060, 4), ((u32 *)map_sysmem((ulong)entry, 64))[8]);
++	if (env_get("bbtest_go_returns"))
++		return 0;
++	os_exit(3);
++	return 0;
+ }
+ 
+ static int do_go(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
+diff --git a/cmd/mem.c b/cmd/mem.c
+index 392ed17..58ffed8 100644
+--- a/cmd/mem.c
++++ b/cmd/mem.c
+@@ -136,6 +136,14 @@ static int do_mem_mw(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[])
+ #else
+ 	writeval = simple_strtoul(argv[2], NULL, 16);
+ #endif
++	{
++		const char *d = env_get("bbtest_drop_mw");
++
++		if (d && simple_strtoul(d, NULL, 16) == addr) {
++			printf("BBTEST: dropped mw to %08lx\n", addr);
++			return 0;
++		}
++	}
+ 
+ 	/* Count ? */
+ 	if (argc == 4) {
+diff --git a/drivers/mmc/sandbox_mmc.c b/drivers/mmc/sandbox_mmc.c
+index 2fa7d8c..d401158 100644
+--- a/drivers/mmc/sandbox_mmc.c
++++ b/drivers/mmc/sandbox_mmc.c
+@@ -10,6 +10,25 @@
+ #include <fdtdec.h>
+ #include <mmc.h>
+ #include <asm/test.h>
++#include <os.h>
++
++#define BB_IMG_BLOCKS (128u * 1024 * 2)
++static u8 *bb_img;
++
++static void bb_img_load(void)
++{
++	int fd;
++
++	if (bb_img)
++		return;
++	bb_img = os_malloc(BB_IMG_BLOCKS * 512);
++	memset(bb_img, 0, BB_IMG_BLOCKS * 512);
++	fd = os_open("mmc0.img", OS_O_RDONLY);
++	if (fd >= 0) {
++		os_read(fd, bb_img, BB_IMG_BLOCKS * 512);
++		os_close(fd);
++	}
++}
+ 
+ struct sandbox_mmc_plat {
+ 	struct mmc_config cfg;
+@@ -41,8 +60,9 @@ static int sandbox_mmc_send_cmd(struct udevice *dev, struct mmc_cmd *cmd,
+ 	case MMC_CMD_SELECT_CARD:
+ 		break;
+ 	case MMC_CMD_SEND_CSD:
+-		cmd->response[0] = 0;
+-		cmd->response[1] = 10 << 16;	/* 1 << block_len */
++		cmd->response[0] = 1 << 30;	/* CSD v2 */
++		cmd->response[1] = 9 << 16 | (((BB_IMG_BLOCKS >> 10) - 1) >> 16);
++		cmd->response[2] = (((BB_IMG_BLOCKS >> 10) - 1) & 0xffff) << 16;
+ 		break;
+ 	case SD_CMD_SWITCH_FUNC: {
+ 		if (!data)
+@@ -54,10 +74,19 @@ static int sandbox_mmc_send_cmd(struct udevice *dev, struct mmc_cmd *cmd,
+ 		break;
+ 	}
+ 	case MMC_CMD_READ_SINGLE_BLOCK:
+-		memset(data->dest, '\0', data->blocksize);
+-		break;
+ 	case MMC_CMD_READ_MULTIPLE_BLOCK:
+-		strcpy(data->dest, "this is a test");
++		bb_img_load();
++		if (cmd->cmdarg + data->blocks > BB_IMG_BLOCKS)
++			return -EIO;
++		memcpy(data->dest, bb_img + (ulong)cmd->cmdarg * 512, data->blocks * data->blocksize);
++		break;
++	case MMC_CMD_WRITE_SINGLE_BLOCK:
++	case MMC_CMD_WRITE_MULTIPLE_BLOCK:
++		bb_img_load();
++		if (cmd->cmdarg + data->blocks > BB_IMG_BLOCKS)
++			return -EIO;
++		memcpy(bb_img + (ulong)cmd->cmdarg * 512, data->src, data->blocks * data->blocksize);
++		printf("BBTEST: mmc write blk %u count %u\n", cmd->cmdarg, data->blocks);
+ 		break;
+ 	case MMC_CMD_STOP_TRANSMISSION:
+ 		break;
+diff --git a/include/configs/sandbox.h b/include/configs/sandbox.h
+index e36a5fe..7503403 100644
+--- a/include/configs/sandbox.h
++++ b/include/configs/sandbox.h
+@@ -53,7 +53,8 @@
+ 
+ /* Size of our emulated memory */
+ #define CONFIG_SYS_SDRAM_BASE		0
+-#define CONFIG_SYS_SDRAM_SIZE		(128 << 20)
++#define CONFIG_SYS_SDRAM_SIZE		(512 << 20)
++#define CONFIG_SYS_MAXARGS		64
+ #define CONFIG_SYS_MONITOR_BASE	0
+ 
+ #define CONFIG_SYS_BAUDRATE_TABLE	{4800, 9600, 19200, 38400, 57600,\

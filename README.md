@@ -1,77 +1,66 @@
-# PRU PPS: a nanosecond-precision GPS Stratum 1 clock on the BeagleBone Black
+# PRU PPS: a bare-metal GPS Stratum 1 clock on the BeagleBone Black
 
-**Writeup:** [BeagleBone PRU PPS timestamping for precise GPS time](https://dnim.dev/blog/bbb-pru-pps-timestamping)
-
-Turn a BeagleBone Black and a GPS module with a PPS output into a **Stratum 1 NTP
-server** whose time is disciplined to **nanoseconds** and whose served packets carry
-**hardware timestamps**, using both PRU cores of the AM335x:
+A BeagleBone Black, a GPS module with a PPS output and a DS3231, serving time with
+**no operating system**. One bare-metal image on the ARM core and both PRU cores of the
+AM335x makes the board a **Stratum 1 NTP server** and a **PTP grandmaster**, with time
+stamps and transmit starts taken in hardware:
 
 - **PRU0** owns the reference. The GPS pulse-per-second edge is latched **in silicon**
-  by the ICSS eCAP capture unit (CAP1, rising) against a free-running 200 MHz counter,
-  so there is no polling loop and no interrupt anywhere in the capture path. The same
-  core counts the 32.768 kHz output of a DS3231 TCXO as an independent,
-  temperature-compensated frequency reference.
-- **PRU1** timestamps **every Ethernet frame on the wire** into a shared ring, giving
-  the cpsw MAC the hardware RX/TX packet timestamps the silicon never had. A small
-  kernel module pair (`cpsw_pruts` + `ptp_pruss`) feeds those stamps to the kernel
-  timestamping API and exposes the eCAP timebase as a PTP hardware clock
-  (`/dev/ptpX`, phase at TAI, frequency trimmed to GPS).
+  by the ICSS eCAP capture unit against a free-running 200 MHz counter. The same core
+  counts the 32.768 kHz output of a DS3231 TCXO, the holdover oscillator.
+- **PRU1** starts transmissions. It writes the register that hands a frame to the MAC
+  at a chosen count of that counter, so a reply leaves when its own transmit time says
+  it does.
+- **The Ethernet switch's time stamp unit** stamps every IPv4 frame, received and
+  sent, at 4 ns.
+- **The ARM core** runs one polled loop with no interrupts: the Ethernet driver, NTP
+  (basic and interleaved), PTP, the clock fit, the DS3231 holdover model, and
+  statistics over UDP.
 
-chrony reads the PPS directly from the PHC as an **extts event** (no userspace
-middleman in the reference path) and serves NTP with hardware transmit and receive
-timestamps, interleaved mode included.
+It boots from the unchanged U-Boot on the SD card. If an image fails, the board falls
+back to the Linux install on the same card.
 
-<img src="diagrams/pipeline.svg" width="340" alt="PRU PPS data path: GPS PPS captured by the PRU, fed to chrony">
+## Measured
 
-## Performance Results
+One board, a NEO-M8N, 100 Mb through unmanaged switches:
 
-- **Edge capture:** latched by the eCAP capture unit in hardware; the capture itself
-  has no software jitter term. The receiver's per-pulse quantization error
-  (UBX-TIM-TP `qErr`, ±10 ns class) is matched to its pulse by GPS week/tow and
-  subtracted.
-- **Timebase transfer:** the daemon's least-squares fit of eCAP ticks against the
-  unsteered system timeline runs at **11 to 18 ns RMS** residuals.
-- **System clock:** `chronyc tracking` RMS offset sits at **30 to 70 ns** against the
-  PPS once the servo converges.
-- **Served time (the number that matters):** measured from two independent
-  GPS-disciplined observers with hardware-timestamped NTP (interleaved, delay-gated),
-  this server agrees to **~100 ns** median, hour-scale p95 under 400 ns.
-- **Load immunity:** through a 90 s full-CPU torture test the extts reference path
-  held 88 ns RMS with no sample past 500 ns.
+- **Pulse fit:** about 7 ns RMS residual of the GPS pulses against the fitted clock.
+- **Transmit timing:** a basic NTP reply starts onto the wire within 2 to 3 ns RMS of
+  the transmit time written in it.
+- **Holdover:** 200 s without GPS pulses, through a DS3231 retune it had not learned,
+  stayed within +95 to -300 ns of another GPS clock.
 
-Detailed tracking data and logs: [Measurements & Validation](docs/measurements.md).
+What is not done yet is listed at the end of [Design](docs/design.md#not-done).
 
-### PTP cross-check against the LAN's grandmaster
+## Quick start
 
-A measure-only `ptp4l` (client, free-running) rides the PRU1 packet stamps and
-compares the elected PTP grandmaster (an Intel i210 + u-blox receiver whose PPS is
-SDP-captured and disciplined by `ts2phc`) against this box's GPS, anchored to the
-same eCAP PPS capture. The instrument reads the grandmaster within **~0.5 µs**, with
-the residual dominated by fixed frame-length constants, not the clocks. Method and
-stamp-convention details: [measurement/](measurement/). The earlier CPTS-based
-experiment is preserved in [CROSS-VALIDATION.md](CROSS-VALIDATION.md).
+```bash
+cd fw
+cp config.local.h.example config.local.h   # the board's address and a command token
+make && make test
+BB_HOST=debian@192.168.1.123 ../boot/bbclock.sh install   # the board, running Linux
+```
+
+`boot/bbclock.sh linux` brings Linux back for one boot.
 
 ## Documentation
 
-1. **[Architecture & Overview](docs/architecture.md)**: both PRUs, the kernel modules, and the data paths
-2. **[Hardware Requirements](docs/hardware.md)**: supported hardware, GPS modules, DS3231, pinout
-3. **[Initial Setup & Overlays](docs/setup.md)**: `uEnv.txt` configuration and device tree overlays
-4. **[PRU Firmware](docs/firmware.md)**: compiling and installing both PRU firmwares
-5. **[Userspace Daemon & Chrony](docs/daemon.md)**: the calibration daemon, the extts refclock, chrony configuration
-6. **[Verification & Troubleshooting](docs/verification.md)**: checking system behavior, remoteproc state, and common issues
-
-### Deep Dives
-
-7. **[Timestamp Model](docs/timestamp-model.md)**: what exactly is captured, which edge, what defines t=0
-8. **[Clock Domains & Synchronization](docs/clock-domains.md)**: eCAP to wall correlation, the two fits, ordering guarantees
-9. **[Measurements & Validation](docs/measurements.md)**: expected performance, real-world tracking/statistics, diagnostics
+1. **[Hardware](docs/hardware.md)**: the board, the receiver, the DS3231, pinout
+2. **[Design](docs/design.md)**: what runs where, time, NTP, PTP, holdover, measurements
+3. **[Operation](docs/operation.md)**: boot and fallback, build and install, statistics, commands, metrics
 
 ## Source Code
 
-- [Firmware (`firmware/`)](firmware/): PRU0 eCAP/TCXO capture, PRU1 packet-timestamp ring, resource tables
-- [Kernel (`kernel/`)](kernel/): `ptp_pruss` (eCAP timebase as a PHC, PPS as extts channel 0), `cpsw_pruts` (PRU ring stamps into the kernel timestamping path)
-- [Daemon (`daemon/`)](daemon/): calibration daemon (SHM witness feed, DS3231 tempco learning, PHC trim and anchor), systemd services
-- [Chrony (`chrony/`)](chrony/): the extts refclock configuration and two small patches
-- [Overlays (`overlays/`)](overlays/): device tree overlays for pinmux and rpmsg
-- [Measurement (`measurement/`)](measurement/): measure-only ptp4l and the grandmaster-agreement exporter
-- [Tools (`tools/`)](tools/): log parsing and statistics helpers
+- [`fw/`](fw/): the image for the ARM core, with host tests
+- [`pru/`](pru/): the two PRU programs, their loader, and a cycle-by-cycle simulator for tests
+- [`boot/`](boot/): the U-Boot hook, the install script, and the probe images used to prove the boot path
+- [`exporter/`](exporter/): the Prometheus exporter and the Grafana dashboard generator
+- [`tools/`](tools/): the statistics client and the analysis scripts
+
+## The Linux system
+
+This project began as a Linux system: Debian with an RT kernel, chrony, kernel modules
+that expose the PRU captures as a PTP hardware clock, and PRU1 stamping every frame.
+It is on the [`legacy`](https://github.com/dniminenn/bbb-pps-pru/tree/legacy) branch,
+with its documentation and the
+[writeup](https://dnim.dev/blog/bbb-pru-pps-timestamping).

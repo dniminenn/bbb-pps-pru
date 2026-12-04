@@ -1,0 +1,8 @@
+# Boots the bare-metal clock. Linux instead when RTC SCRATCH0 asks for it, when the
+# image was started and never reported, or when its last run ended unspoken to.
+uenvcmd=run bb_pick
+bb_unlock=mw.l 0x44e3e06c 0x83e70b13; mw.l 0x44e3e070 0x95a4f1e0
+bb_pick=setenv bb_to fw; if itest.l *0x44e3e060 == 0x11b0b007; then setenv bb_to linux; fi; if itest.l *0x44e3e060 == 0x0b5e0002; then setenv bb_to linux; fi; if itest.l *0x44e3e060 -ge 0xb4e70000; then if itest.l *0x44e3e060 -le 0xb4e700ff; then setenv bb_to linux; fi; fi; if test ${bb_to} = linux; then run bb_linux; else run bb_fw; fi
+bb_linux=setexpr.l bb_v *0x44e3e060; setenv optargs ${optargs} bareboot.s0=${bb_v}; setexpr.l bb_v *0x44e3e064; setenv optargs ${optargs} bareboot.s1=${bb_v}; run bb_unlock; mw.l 0x44e3e060 0x0b5e0010
+bb_fw=if load mmc 0:1 0x84000000 /bareboot.bin; then if itest.l *0x84000020 == 0x31544242; then run bb_mark; go 0x84000000; fi; fi
+bb_mark=setenv bb_keep no; if itest.l *0x44e3e060 -ge 0xb4e70100; then if itest.l *0x44e3e060 -le 0xb4e7ffff; then setenv bb_keep yes; fi; fi; if test ${bb_keep} = no; then run bb_unlock; mw.l 0x44e3e060 0x0b5e0002; fi
