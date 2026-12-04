@@ -39,6 +39,7 @@
 #define TICK_HZ 200000000u
 #define FIT_N 32           /* pulses in the clock fit */
 #define CLK_MAX_GAP_S 16   /* a longer gap between pulses cannot be counted */
+#define CLK_BEND_MIN 16    /* pulses before the fit may bend: fewer and noise bends it */
 #define CLK_GATE_FIT 400   /* ticks per second a pulse may be off the fit: 2 us */
 #define CLK_GATE_OPEN 40000 /* and before there is a fit: 200 us */
 
@@ -56,6 +57,8 @@
 #define GPS_BAUD_COLD 9600 /* what the receiver speaks if it lost its settings */
 #define GPS_QUIET_S 5
 #define GPS_UNLABELLED_S 10
+#define GPS_EDGE_ASK_S 60    /* ask again for the pulse edge message this often while it is missing */
+#define GPS_EDGE_MAX_PS 30000 /* a larger edge error than a receiver's clock period is not one */
 /* Latency between the wire and the time stamps, in nanoseconds: subtracted
  * from receive stamps and added to transmit stamps. */
 #ifndef CAL_RX_NS

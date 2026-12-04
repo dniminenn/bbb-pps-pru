@@ -8,17 +8,35 @@ enum { PVT_YEAR = 4, PVT_MONTH = 6, PVT_DAY = 7, PVT_HOUR = 8, PVT_MIN = 9, PVT_
        PVT_VALID = 11, PVT_FIX = 20, PVT_FLAGS = 21, PVT_NUMSV = 23 };
 #define VALID_ALL 0x07 /* validDate, validTime, fullyResolved */
 #define FLAG_FIX_OK 0x01
+#define TIM_TP_LEN 16
+/* UBX-TIM-TP: the next pulse's time of week, how far off its edge will be, flags */
+enum { TP_TOW = 0, TP_QERR = 8, TP_FLAGS = 14 };
+enum { MSG_NONE, MSG_PVT, MSG_TP };
 
 static uint8_t buf[NAV_PVT_LEN];
 static uint32_t pos, len;
 static uint8_t cls, id, ca, cb;
 static int wanted;
 uint8_t ubx_fix, ubx_sats;
+uint32_t ubx_itow_ms, ubx_tp_n, ubx_tp_tow_ms;
+int32_t ubx_tp_qerr_ps;
+uint8_t ubx_tp_flags;
 
-/* UBX-CFG-MSG: NAV-PVT once per solution on the port it arrives at */
+/* UBX-CFG-MSG: NAV-PVT, and TIM-TP, once per solution on the port it arrives at */
 const uint8_t ubx_want_pvt[UBX_WANT_PVT_LEN] = {0xB5, 0x62, 0x06, 0x01, 0x03, 0x00, 0x01, 0x07, 0x01, 0x13, 0x51};
+const uint8_t ubx_want_tp[UBX_WANT_TP_LEN] = {0xB5, 0x62, 0x06, 0x01, 0x03, 0x00, 0x0D, 0x01, 0x01, 0x19, 0x69};
+
+static uint32_t le32(const uint8_t* p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
+
+static void tp(void) {
+  ubx_tp_tow_ms = le32(buf + TP_TOW);
+  ubx_tp_qerr_ps = (int32_t)le32(buf + TP_QERR);
+  ubx_tp_flags = buf[TP_FLAGS];
+  ubx_tp_n++;
+}
 
 static int pvt(uint32_t* ntp_sec) {
+  ubx_itow_ms = le32(buf);
   ubx_fix = buf[PVT_FIX];
   ubx_sats = buf[PVT_NUMSV];
   if ((buf[PVT_VALID] & VALID_ALL) != VALID_ALL || !(buf[PVT_FLAGS] & FLAG_FIX_OK)) return 0;
@@ -40,7 +58,9 @@ int ubx_feed(uint8_t c, uint32_t* ntp_sec) {
       return 0;
     }
     pos = 0;
-    return c == cb && wanted && pvt(ntp_sec);
+    if (c != cb) return 0;
+    if (wanted == MSG_TP) tp();
+    return wanted == MSG_PVT && pvt(ntp_sec);
   }
   ca = (uint8_t)(ca + c);
   cb = (uint8_t)(cb + ca);
@@ -49,7 +69,8 @@ int ubx_feed(uint8_t c, uint32_t* ntp_sec) {
   else if (pos == 4) len = c;
   else if (pos == 5) {
     len |= (uint32_t)c << 8;
-    wanted = cls == 0x01 && id == 0x07 && len == NAV_PVT_LEN;
+    wanted = cls == 0x01 && id == 0x07 && len == NAV_PVT_LEN ? MSG_PVT
+           : cls == 0x0D && id == 0x01 && len == TIM_TP_LEN ? MSG_TP : MSG_NONE;
     if (len > 4096) { pos = 0; return 0; } /* not a length any message has */
   } else if (wanted) {
     buf[pos - 6] = c;

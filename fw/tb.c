@@ -20,6 +20,9 @@ static int gps_fresh;
 static uint32_t gps_baud = CFG_GPS_BAUD, starts, starts_seen, quiet_s, baud_changes;
 static uint8_t prev_c;
 static uint32_t labels_seen, unlabelled_s, pvt_asked;
+/* the receiver's word on the edge of the pulse to come */
+static uint32_t tp_seen, tp_n_seen, tp_quiet_s, tp_asked, tp_used, tp_unpaired, label_itow;
+static int32_t tp_last_ps;
 static int rtc_err = -100;
 static int holdover;             /* serving without GPS */
 static uint32_t pps_ignore_s;    /* test: pretend the pulses stopped */
@@ -45,7 +48,7 @@ void tb_poll(void) {
     if ((prev_c == '$' && c == 'G') || (prev_c == 0xB5 && c == 0x62)) starts++;
     prev_c = c;
     uint32_t s;
-    if (ubx_feed(c, &s)) { gps_sec = s; gps_fresh = 1; labels_ubx++; }
+    if (ubx_feed(c, &s)) { gps_sec = s; gps_fresh = 1; labels_ubx++; label_itow = ubx_itow_ms; }
     if (nmea_feed((char)c, &s)) { gps_sec = s; gps_fresh = 1; labels_nmea++; }
   }
   if (mid_due && (int32_t)(ticks() - t_mid) >= 0) { mid_due = 0; rtc_mid(mid_sec); }
@@ -53,13 +56,32 @@ void tb_poll(void) {
   store_step();
 }
 
+/* The edge message names its pulse by time of week: it must be the one a
+ * second after the solution that labels this pulse, or it is not used. */
+static int32_t edge_q16(int have) {
+  int fresh = ubx_tp_n != tp_seen;
+  tp_seen = ubx_tp_n;
+  if (!fresh || !have) return 0;
+  int32_t d = (int32_t)(ubx_tp_tow_ms - label_itow - 1000);
+  if (d < -302400000) d += 604800000;
+  if (d > 302400000) d -= 604800000;
+  int32_t q = ubx_tp_qerr_ps;
+  /* a UTC time of week is whole leap seconds from the GPS one */
+  int paired = ubx_tp_flags & 1 ? d % 1000 == 0 && d > -60000 && d < 60000 : d == 0;
+  if (!paired || ubx_tp_flags & 0x10 || q > GPS_EDGE_MAX_PS || q < -GPS_EDGE_MAX_PS) { tp_unpaired++; return 0; }
+  tp_used++;
+  tp_last_ps = q;
+  return (int32_t)((int64_t)q * 65536 / (int64_t)(1000000000000ull / TICK_HZ));
+}
+
 void tb_pps(uint32_t cap, int in_step) {
   pulses++;
   int have = gps_fresh && in_step;
   if (!have) unlabelled++;
   uint32_t before = clk_get_stats()->pulses;
+  int32_t edge = edge_q16(have);
   /* the sentence before a pulse names the second that pulse ends */
-  if (!pps_ignore_s) clk_pulse(cap, have, gps_sec + 1);
+  if (!pps_ignore_s) clk_pulse(cap, edge, have, gps_sec + 1);
   gps_fresh = 0;
   if (clk_get_stats()->pulses != before && clk_fit_full()) {
     /* the RTC is set and checked against whole seconds of GPS time */
@@ -93,6 +115,15 @@ void tb_second(void) {
     unlabelled_s = 0;
     uart_tx(ubx_want_pvt, UBX_WANT_PVT_LEN);
     pvt_asked++;
+  }
+  /* the same for the edge message, which a receiver may not have at all */
+  if (ubx_tp_n != tp_n_seen) {
+    tp_n_seen = ubx_tp_n;
+    tp_quiet_s = 0;
+  } else if (labels_ubx && ++tp_quiet_s >= GPS_EDGE_ASK_S) {
+    tp_quiet_s = 0;
+    uart_tx(ubx_want_tp, UBX_WANT_TP_LEN);
+    tp_asked++;
   }
   rtc_second();
   store_second();
@@ -159,6 +190,12 @@ int tb_text(char* buf, int max) {
   ob_kv(&o, "labels_ubx", labels_ubx);
   ob_kv(&o, "labels_nmea", labels_nmea);
   ob_kv(&o, "gps_ntp_sec", gps_sec);
+  ob_kv(&o, "edge_msgs", ubx_tp_n);
+  ob_kv(&o, "edge_asked", tp_asked);
+  ob_kv(&o, "edge_used", tp_used);
+  ob_kv(&o, "edge_unpaired", tp_unpaired);
+  ob_kv(&o, "edge_ps", tp_last_ps);
+  ob_kv(&o, "edge_flags", ubx_tp_flags);
   ob_kv(&o, "pps_seen", pulses);
   ob_kv(&o, "pps_unlabelled", unlabelled);
   ob_kv(&o, "clk_valid", clk_valid());
@@ -172,6 +209,7 @@ int tb_text(char* buf, int max) {
   ob_kv(&o, "clk_rate_q16", c->rate_q16);
   ob_kv(&o, "clk_resid_rms_q8", c->resid_rms_q8);
   ob_kv(&o, "clk_last_resid_q8", c->last_resid_q8);
+  ob_kv(&o, "clk_drift_q16", c->drift_q16);
   ob_kv(&o, "clk_last_sec", clk_last_sec());
   return (int)(o.p - buf);
 }
