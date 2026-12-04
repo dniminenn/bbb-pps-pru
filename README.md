@@ -27,6 +27,8 @@ One board, a NEO-M8N, 100 Mb through unmanaged switches:
 - **Pulse fit:** 7 to 20 ns RMS residual of the GPS pulses against the fitted clock.
 - **Transmit timing:** a basic NTP reply starts onto the wire within 2 to 3 ns RMS of
   the transmit time written in it.
+- **Served time:** two other GPS clocks with hardware time stamps read the calibrated
+  board 3 and 20 ns from themselves, with 20 ns of scatter over a minute.
 - **Holdover:** 200 s without GPS pulses, through a DS3231 retune it had not learned,
   stayed within +95 to -300 ns of another GPS clock.
 

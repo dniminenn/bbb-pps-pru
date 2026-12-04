@@ -31,9 +31,9 @@ UBX-NAV-PVT it asks for that message.
 ## NTP
 
 A request's receive time is its CPTS stamp moved to the end of the frame, where
-NTP receive times are taken: chrony does the same with its hardware stamps. A reply's transmit time has to be in the
-reply before it leaves, so the firmware decides when it will leave and then makes that
-happen: PRU1 starts the transmission at a chosen count.
+NTP receive times are taken: chrony does the same with its hardware stamps. A reply's
+transmit time has to be in the reply before it leaves, so the firmware decides when it
+will leave and then makes that happen: PRU1 starts the transmission at a chosen count.
 
 The MAC starts a frame on an 80 ns grid kept by the PHY's clock. A frame the switch
 does not forward is sent 200 µs ahead of a basic reply to show where the grid is. The
@@ -43,6 +43,17 @@ prediction.
 
 Interleaved mode is served too: the reply carries the stamped transmit time of the
 previous reply to that client.
+
+With `CFG_VLAN` set the board has a second address on that tagged VLAN. It answers
+ARP, ping and NTP there; statistics and commands stay on the untagged network. Tagged
+frames are stamped like untagged ones. Replies on the VLAN have their own transmit
+timing, because a tagged frame is four bytes longer.
+
+`CAL_RX_NS` and `CAL_TX_NS` are the fixed delays between the wire and the stamps. Only
+their difference shows in served time. It was set so that two GPS clocks with hardware
+time stamps on gigabit ports, one on each network, read this board at zero: uncalibrated,
+both read it 0.5 µs ahead. The figure includes whatever asymmetry the path between a
+100 Mb port and a gigabit observer has, so another network needs its own value.
 
 ## PTP
 
@@ -77,14 +88,17 @@ One board, a NEO-M8N, a 100 Mb link through unmanaged switches.
   in 1,218 samples.
 - **Basic replies:** the transmission starts within 2 to 3 ns RMS of the time written
   in the reply. In the last runs every primed reply started on its grid point.
+- **Served time:** two GPS clocks with hardware time stamps, one on the untagged
+  network and one on the VLAN, read the calibrated board 3 and 20 ns from themselves
+  over four minutes, with 20 ns of scatter. They read each other within 27 ns.
 - **Holdover:** 200 s without pulses, through a retune the table had not seen: +95 to
   −300 ns against another GPS clock, locked again within 10 s.
 
 ## Not done
 
-- `CAL_RX_NS` and `CAL_TX_NS`, the fixed delays between the wire and the stamps, are
-  zero. Served time carries that constant.
-- Untagged frames and one static IPv4 address only.
+- The calibration is one number from one network. How it divides between receive and
+  transmit is not known, so the round-trip delay a client computes is off by a constant.
+- PTP is untagged only. Each network has one static IPv4 address.
 - No run longer than a few minutes has been analysed yet, for accuracy or for holdover.
 
 [Hardware](hardware.md) | [Operation](operation.md) | [README](../README.md)

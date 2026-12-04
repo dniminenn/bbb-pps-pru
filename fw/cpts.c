@@ -16,6 +16,8 @@
 #define P1_TS_RX_EN BIT(0)
 #define P1_TS_TX_EN BIT(1)
 #define P1_TS_LTYPE1_EN BIT(2)
+#define P1_VLAN_LTYPE1_EN BIT(20)
+#define SS_VLAN_LTYPE REG(CPSW_SS + 0x28)
 
 #define EV_TYPE(hi) (((hi) >> 20) & 0xF)
 enum { EV_PUSH = 0, EV_ROLL = 1, EV_HALF = 2, EV_HW = 3, EV_RX = 4, EV_TX = 5 };
@@ -26,8 +28,9 @@ static struct tsq rxq, txq;
 static uint32_t push_ts;
 static int push_seen;
 
-static uint16_t label(const uint8_t* f) {
-  return (uint16_t)(f[14 + CPTS_SEQ_OFF] << 8 | f[14 + CPTS_SEQ_OFF + 1]);
+/* `at`: where the frame's IPv4 header starts, from cpts_stamped() */
+static uint16_t label(const uint8_t* f, int at) {
+  return (uint16_t)(f[at + CPTS_SEQ_OFF] << 8 | f[at + CPTS_SEQ_OFF + 1]);
 }
 
 void cpts_init(void) {
@@ -37,8 +40,10 @@ void cpts_init(void) {
   CPTS_INT_ENABLE = 0;
   CPTS_CONTROL = 1;
   SS_TS_LTYPE = 0x0800;
+  SS_VLAN_LTYPE = 0x81008100;
   P1_TS_SEQ_MTYPE = (uint32_t)CPTS_SEQ_OFF << 16 | BIT(5);
-  P1_CONTROL = P1_TS_RX_EN | P1_TS_TX_EN | P1_TS_LTYPE1_EN;
+  /* the same frames behind one VLAN tag are stamped too */
+  P1_CONTROL = P1_TS_RX_EN | P1_TS_TX_EN | P1_TS_LTYPE1_EN | P1_VLAN_LTYPE1_EN;
 }
 
 #define RECENT_RX 16
@@ -69,21 +74,25 @@ void cpts_poll(void) {
 }
 
 int cpts_stamped(const uint8_t* f, int len) {
-  return len >= 14 + CPTS_SEQ_OFF + 2 && f[12] == 0x08 && f[13] == 0x00 && (f[14] & 0x0F) == 5;
+  int at = len >= 18 && f[12] == 0x81 && f[13] == 0x00 ? 18 : 14;
+  if (len < at + CPTS_SEQ_OFF + 2 || f[at - 2] != 0x08 || f[at - 1] != 0x00 || (f[at] & 0x0F) != 5) return 0;
+  return at;
 }
 
 /* A frame in the ring has its event in the FIFO already: the event is raised
  * while the frame is still arriving. */
 int cpts_rx_stamp(const uint8_t* f, int len, uint32_t* ts) {
-  if (!cpts_stamped(f, len)) return 0;
+  int at = cpts_stamped(f, len);
+  if (!at) return 0;
   cpts_poll();
-  return tsq_take(&rxq, label(f), ts);
+  return tsq_take(&rxq, label(f, at), ts);
 }
 
 void cpts_rx_pass(const uint8_t* f, int len) {
-  if (!cpts_stamped(f, len)) return;
+  int at = cpts_stamped(f, len);
+  if (!at) return;
   cpts_poll();
-  tsq_pass(&rxq, label(f));
+  tsq_pass(&rxq, label(f, at));
 }
 
 void cpts_tx_flush(void) {
@@ -92,12 +101,13 @@ void cpts_tx_flush(void) {
 }
 
 int cpts_tx_stamp(const uint8_t* f, int len, uint32_t* ts, uint32_t us) {
-  if (!cpts_stamped(f, len)) return 0;
+  int at = cpts_stamped(f, len);
+  if (!at) return 0;
   uint32_t t0 = ticks(), lim = us * (tick_hz / 1000000);
   for (;;) {
     cpts_poll();
     if (tsq_len(&txq)) {
-      if (tsq_take(&txq, label(f), ts)) return 1;
+      if (tsq_take(&txq, label(f, at), ts)) return 1;
       txq.tail = txq.head; /* only one frame is ever in flight */
     }
     if ((uint32_t)(ticks() - t0) > lim) break;

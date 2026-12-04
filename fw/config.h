@@ -10,6 +10,13 @@
 #define CFG_IP {192, 168, 1, 123}
 #endif
 /* Used only when the control module's MAC ID is unusable (zero or multicast). */
+/* A second address on a tagged VLAN, which answers ARP, ping and NTP only.
+ * CFG_VLAN is the VLAN number; -1: none. */
+#ifndef CFG_VLAN
+#define CFG_VLAN (-1)
+#define CFG_VLAN_IP {0, 0, 0, 0}
+#endif
+
 #ifndef CFG_MAC
 #define CFG_MAC {0x02, 0x00, 0x00, 0x00, 0x00, 0x01}
 #endif
@@ -47,9 +54,11 @@
 #define GPS_QUIET_S 5
 #define GPS_UNLABELLED_S 10
 /* Wire to time stamp, ns. A receive stamp is this much after the frame's
- * start reached the socket; a transmit stamp this much before it left. */
+ * start reached the socket; a transmit stamp this much before it left.
+ * Served time shows only their difference: it was measured against other
+ * clocks on one network and is all on the receive side. */
 #ifndef CAL_RX_NS
-#define CAL_RX_NS 0
+#define CAL_RX_NS 970
 #endif
 #ifndef CAL_TX_NS
 #define CAL_TX_NS 0

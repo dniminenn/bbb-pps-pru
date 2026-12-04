@@ -33,7 +33,7 @@ fetched and built at a pinned commit.
 
 ```bash
 cd fw
-cp config.local.h.example config.local.h   # address, command token
+cp config.local.h.example config.local.h   # address, command token, optional VLAN
 make            # build/fw.bin
 make test       # host tests
 make -C ../pru test

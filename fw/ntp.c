@@ -58,8 +58,8 @@ void ntp_sent(struct ntp_peer* p, const uint8_t rsp[48], uint32_t t3s,
   p->valid = 1;
 }
 
-int32_t ntp_frame_ns(int plen, uint32_t speed_mbps) {
+int32_t ntp_frame_ns(int plen, int tagged, uint32_t speed_mbps) {
   /* Ethernet, IPv4 and UDP headers, and the frame check sequence */
-  int bytes = 14 + 20 + 8 + plen + 4;
+  int bytes = 14 + (tagged ? 4 : 0) + 20 + 8 + plen + 4;
   return bytes * (speed_mbps == 10 ? 800 : 80);
 }

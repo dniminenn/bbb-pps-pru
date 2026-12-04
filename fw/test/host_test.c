@@ -123,6 +123,25 @@ static void test_proto(void) {
 static const uint8_t t_mac[6] = {0xB8, 0x3D, 0xF6, 0x01, 0xD9, 0xA0};
 static const uint8_t t_ip[4] = {192, 168, 0, 23};
 
+static void test_vlan(void) {
+  uint8_t raw[VLAN_TAG + 64], out[64];
+  uint8_t* f = raw + VLAN_TAG;
+  for (int i = 0; i < 60; i++) f[i] = (uint8_t)i;
+  f[12] = 0x08;
+  f[13] = 0x00;
+  assert(vlan_id(f, 60) == -1);
+  uint8_t* t = vlan_push(f, 10);
+  assert(t == raw && vlan_id(t, 64) == 10);
+  assert(t[0] == 0 && t[11] == 11 && t[12] == 0x81 && t[13] == 0x00 && t[14] == 0 && t[15] == 10);
+  assert(t[16] == 0x08 && t[17] == 0x00 && t[18] == 14 && t[63] == 59);
+  /* priority bits are not part of the number */
+  t[14] = 0xE0 | 0x0F;
+  assert(vlan_id(t, 64) == 0xF00 + 10);
+  assert(vlan_strip(out, t, 64) == 60);
+  for (int i = 0; i < 60; i++) assert(out[i] == (i == 12 ? 0x08 : i == 13 ? 0x00 : i));
+  assert(vlan_id(t, 17) == -1);
+}
+
 static void test_discard(void) {
   uint8_t f[128];
   for (int plen = 0; plen <= 48; plen += 48) {
@@ -472,6 +491,7 @@ int main(void) {
   test_proto();
   test_cmd();
   test_eth();
+  test_vlan();
   test_discard();
   test_tsq();
   test_ptpm();

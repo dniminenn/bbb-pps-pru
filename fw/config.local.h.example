@@ -2,3 +2,6 @@
 #define CFG_IP {192, 168, 1, 123}
 #define CFG_CMD_TOKEN "pick-a-word"
 /* optional: #define CFG_MEAS_GM {0x00, 0x11, 0x22, 0xFF, 0xFE, 0x33, 0x44, 0x55} */
+/* optional, an address on a tagged VLAN for time only:
+ * #define CFG_VLAN 10
+ * #define CFG_VLAN_IP {192, 168, 10, 123} */

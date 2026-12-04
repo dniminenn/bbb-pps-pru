@@ -14,6 +14,7 @@ struct udp_in {
 };
 
 #define ETH_HDR 14
+#define VLAN_TAG 4
 #define UDP_OFF (ETH_HDR + 20)
 #define UDP_PAYLOAD (UDP_OFF + 8)
 
@@ -38,3 +39,10 @@ int build_discard(uint8_t* out, const uint8_t mac[6], const uint8_t ip[4], int p
 void ip_set_ttl(uint8_t* frame, uint8_t ttl);
 
 void put32(uint8_t* p, uint32_t v);
+/* The VLAN of a tagged frame, -1 for an untagged one. */
+int vlan_id(const uint8_t* f, int len);
+/* Copies a tagged frame to `out` without its tag; returns the new length. */
+int vlan_strip(uint8_t* out, const uint8_t* f, int len);
+/* Tags a frame that has VLAN_TAG bytes of room in front of it: returns where
+ * it starts now. It is VLAN_TAG longer. */
+uint8_t* vlan_push(uint8_t* f, int vid);

@@ -173,3 +173,24 @@ void udp_finish(uint8_t* frame) {
   uint16_t c = (uint16_t)~csum16(p, ulen, pseudo_sum(h, ulen));
   put16(p + 6, c ? c : 0xFFFF);
 }
+
+int vlan_id(const uint8_t* f, int len) {
+  if (len < ETH_HDR + VLAN_TAG || get16(f + 12) != 0x8100) return -1;
+  return get16(f + 14) & 0x0FFF;
+}
+
+int vlan_strip(uint8_t* out, const uint8_t* f, int len) {
+  memcpy(out, f, 12);
+  memcpy(out + 12, f + 12 + VLAN_TAG, (size_t)(len - 12 - VLAN_TAG));
+  return len - VLAN_TAG;
+}
+
+uint8_t* vlan_push(uint8_t* f, int vid) {
+  /* the two addresses move down, lowest byte first */
+  for (int i = 0; i < 12; i++) f[i - VLAN_TAG] = f[i];
+  f[8] = 0x81;
+  f[9] = 0x00;
+  f[10] = (uint8_t)(vid >> 8 & 0x0F);
+  f[11] = (uint8_t)vid;
+  return f - VLAN_TAG;
+}

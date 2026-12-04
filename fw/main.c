@@ -26,9 +26,11 @@
 #define VERSION "dev"
 #endif
 
-static const uint8_t ip[4] = CFG_IP;
 static uint8_t mac[6];
-static uint8_t txb[CPSW_BUF] __attribute__((aligned(64)));
+/* room in front of the frame for a VLAN tag */
+static uint8_t txraw[VLAN_TAG + CPSW_BUF] __attribute__((aligned(64)));
+static uint8_t* const txb = txraw + VLAN_TAG;
+static uint8_t rxv[CPSW_BUF];
 static char text[1472];
 
 static struct fw_stats st;
@@ -41,7 +43,16 @@ static struct {
   uint32_t req, bad, unlocked, basic, il, timed, late, unstamped, unsent, div_ok;
   uint32_t primed, unprimed;
 } ns;
-static struct txg txg; /* for a frame the length of an NTP reply */
+/* An address of this board: untagged, or on the VLAN. */
+struct nif {
+  uint8_t ip[4];
+  int vid;        /* -1: untagged */
+  struct txg txg; /* for a frame the length of an NTP reply */
+};
+static struct nif lan = {CFG_IP, -1, {0}}, vlan = {CFG_VLAN_IP, CFG_VLAN, {0}};
+/* The one the frame in txb leaves on: the LAN except while a VLAN frame is handled. */
+static struct nif* nif = &lan;
+static uint32_t vlan_rx;
 static struct ptp_port ptp;
 static struct { uint32_t sync, follow_up, announce, delay_req, delay_resp, unmeas, untimed; } pst;
 #define NTP_FRAME_PAYLOAD 48
@@ -59,11 +70,29 @@ static int pred_text(char* buf, int max) {
   return (int)(o.p - buf);
 }
 
+/* The frame built at txb as it goes on the wire. Once for each frame built. */
+static const uint8_t* wire(int* len) {
+  if (nif->vid < 0) return txb;
+  *len += VLAN_TAG;
+  return vlan_push(txb, nif->vid);
+}
+
+static int send_at(int len, uint32_t target, uint32_t* ts, int* stamped) {
+  const uint8_t* f = wire(&len);
+  return prut_send(f, len, target, ts, stamped);
+}
+
+static int send_soon(int len, uint32_t* target, uint32_t* ts, int* stamped) {
+  const uint8_t* f = wire(&len);
+  return prut_send_soon(f, len, target, ts, stamped);
+}
+
 static int send(int len) {
   if (!net_ok || !link.up) return 0;
   /* so the only transmit event afterwards is this frame's */
   cpts_tx_flush();
-  if (cpsw_tx(txb, len) == 0) {
+  const uint8_t* f = wire(&len);
+  if (cpsw_tx(f, len) == 0) {
     st.tx_frames++;
     tx_fail_run = 0;
     return 1;
@@ -162,13 +191,22 @@ static int ntp_text(char* buf, int max) {
   ob_kv(&o, "tx_onchip", cpsw_tx_onchip());
   ob_kv(&o, "ntp_primed", ns.primed);
   ob_kv(&o, "ntp_unprimed", ns.unprimed);
-  ob_kv(&o, "txg_lmin", txg.lmin);
-  ob_kv(&o, "txg_samples", txg.samples);
-  ob_kv(&o, "txg_rate_q8", txg.rate_q8);
-  ob_kv(&o, "txg_planned", txg.planned);
-  ob_kv(&o, "txg_on_slot", txg.on_slot);
-  ob_kv(&o, "txg_off_slot", txg.off_slot);
-  ob_kv(&o, "txg_last_err", txg.last_err);
+  ob_kv(&o, "txg_lmin", lan.txg.lmin);
+  ob_kv(&o, "txg_samples", lan.txg.samples);
+  ob_kv(&o, "txg_rate_q8", lan.txg.rate_q8);
+  ob_kv(&o, "txg_planned", lan.txg.planned);
+  ob_kv(&o, "txg_on_slot", lan.txg.on_slot);
+  ob_kv(&o, "txg_off_slot", lan.txg.off_slot);
+  ob_kv(&o, "txg_last_err", lan.txg.last_err);
+  ob_kv(&o, "cal_rx_ns", CAL_RX_NS);
+  ob_kv(&o, "cal_tx_ns", CAL_TX_NS);
+  if (CFG_VLAN >= 0) {
+    ob_kv(&o, "vlan_rx", vlan_rx);
+    ob_kv(&o, "vlan_txg_lmin", vlan.txg.lmin);
+    ob_kv(&o, "vlan_txg_samples", vlan.txg.samples);
+    ob_kv(&o, "vlan_txg_on_slot", vlan.txg.on_slot);
+    ob_kv(&o, "vlan_txg_off_slot", vlan.txg.off_slot);
+  }
   return (int)(o.p - buf);
 }
 
@@ -178,7 +216,7 @@ static int clock_of_cpts(uint32_t c, uint32_t* s, uint32_t* f) { return tb_ntp_c
 
 /* A frame for the PTP group: one hop, like every PTP implementation sends it. */
 static int ptp_group_frame(const uint8_t* msg, int n, uint16_t port) {
-  int len = build_udp(txb, mac, ip, ptp_group_mac, ptp_group_ip, port, port, msg, n);
+  int len = build_udp(txb, mac, nif->ip, ptp_group_mac, ptp_group_ip, port, port, msg, n);
   ip_set_ttl(txb, 1);
   udp_finish(txb);
   return len;
@@ -206,7 +244,7 @@ static void ptp_second(void) {
   uint32_t tx_ts, s, f;
   int stamped;
   uint32_t at;
-  if (!prut_send_soon(txb, ptp_group_frame(msg, n, PTP_EVENT_PORT), &at, &tx_ts, &stamped)) {
+  if (!send_soon(ptp_group_frame(msg, n, PTP_EVENT_PORT), &at, &tx_ts, &stamped)) {
     st.tx_err++;
     return;
   }
@@ -242,12 +280,12 @@ static void ntp(const struct udp_in* u, int stamped, uint32_t rx_ts) {
   ns.req++;
   if (!ntp_request_ok(u->payload, u->plen)) { ns.bad++; return; }
   struct ntp_peer* p = ntp_peer_for(u->src_ip);
-  int32_t to_end = ntp_frame_ns(u->plen, link.speed);
+  int32_t to_end = ntp_frame_ns(u->plen, nif->vid >= 0, (uint32_t)link.speed);
   int locked = tb_locked() && stamped && tb_ntp_cpts(rx_ts, to_end - CAL_RX_NS, &t2s, &t2f);
   if (!locked) {
     ns.unlocked++;
     ntp_reply(rsp, u->payload, p, 0, 0, 0, 0, 65536);
-    int len = build_udp(txb, mac, ip, u->src_mac, u->src_ip, 123, u->sport, rsp, 48);
+    int len = build_udp(txb, mac, nif->ip, u->src_mac, u->src_ip, 123, u->sport, rsp, 48);
     udp_finish(txb);
     send(len);
     return;
@@ -258,11 +296,11 @@ static void ntp(const struct udp_in* u, int stamped, uint32_t rx_ts) {
   uint32_t tx_ts, target = 0, gap = 0;
   int tx_stamped, primed = 0;
   /* a basic reply says when it leaves: a primer shows where the MAC's grid is */
-  int32_t lat = txg_ready(&txg) ? txg.lmin + TXG_PERIOD / 2 : TX_START_NS;
-  if (!il && txg_ready(&txg)) {
-    int plen = build_discard(txb, mac, ip, 0);
-    if (prut_send_soon(txb, plen, &target, &tx_ts, &tx_stamped) == 2 && prut_last_txstart != INT32_MIN) {
-      gap = txg_plan(&txg, prut_last_txstart, TX_GAP_TICKS, &lat);
+  int32_t lat = txg_ready(&nif->txg) ? nif->txg.lmin + TXG_PERIOD / 2 : TX_START_NS;
+  if (!il && txg_ready(&nif->txg)) {
+    int plen = build_discard(txb, mac, nif->ip, 0);
+    if (send_soon(plen, &target, &tx_ts, &tx_stamped) == 2 && prut_last_txstart != INT32_MIN) {
+      gap = txg_plan(&nif->txg, prut_last_txstart, TX_GAP_TICKS, &lat);
       primed = 1;
       st.tx_frames++;
       target += gap;
@@ -274,21 +312,21 @@ static void ntp(const struct udp_in* u, int stamped, uint32_t rx_ts) {
     put32(rsp + 40, t3s);
     put32(rsp + 44, t3f);
   }
-  int len = build_udp(txb, mac, ip, u->src_mac, u->src_ip, 123, u->sport, rsp, 48);
+  int len = build_udp(txb, mac, nif->ip, u->src_mac, u->src_ip, 123, u->sport, rsp, 48);
   udp_finish(txb);
   /* an interleaved reply does not say when it leaves */
-  int r = il ? prut_send_soon(txb, len, &target, &tx_ts, &tx_stamped)
-             : prut_send(txb, len, target, &tx_ts, &tx_stamped);
+  int r = il ? send_soon(len, &target, &tx_ts, &tx_stamped)
+             : send_at(len, target, &tx_ts, &tx_stamped);
   if (!r) { ns.unsent++; st.tx_err++; return; }
   st.tx_frames++;
   if (il) ns.il++; else ns.basic++;
   if (r == 2) ns.timed++; else ns.late++;
   if (r == 2 && prut_last_txstart != INT32_MIN) {
     if (primed) {
-      txg_result(&txg, lat, prut_last_txstart, gap);
+      txg_result(&nif->txg, lat, prut_last_txstart, gap);
       ns.primed++;
     } else {
-      txg_learn(&txg, prut_last_txstart);
+      txg_learn(&nif->txg, prut_last_txstart);
       if (!il) ns.unprimed++;
     }
     if (!il) {
@@ -400,18 +438,39 @@ static void stats_port(const struct udp_in* u) {
       n = stats_text(text, sizeof text, &st, VERSION);
       break;
   }
-  int len = build_udp(txb, mac, ip, u->src_mac, u->src_ip, STATS_PORT, u->sport,
+  int len = build_udp(txb, mac, nif->ip, u->src_mac, u->src_ip, STATS_PORT, u->sport,
                       (const uint8_t*)text, n);
   udp_finish(txb);
   send(len);
 }
 
+/* The VLAN serves time and nothing else, and does not count as being spoken to. */
+static void handle_vlan(const uint8_t* f, int len, int stamped, uint32_t ts) {
+  struct udp_in u;
+  nif = &vlan;
+  switch (frame_classify(f, len, mac, nif->ip, &u)) {
+    case F_ARP_REQ: send(build_arp_reply(txb, f, mac, nif->ip)); break;
+    case F_ICMP_ECHO: send(build_icmp_reply(txb, f, len)); break;
+    case F_UDP:
+      if (u.dport == 123) ntp(&u, stamped, ts);
+      break;
+    default: nif = &lan; return;
+  }
+  vlan_rx++;
+  nif = &lan;
+}
+
 static void handle(const uint8_t* f, int len, int stamped, uint32_t ts) {
   struct udp_in u;
-  switch (frame_classify(f, len, mac, ip, &u)) {
+  int vid = vlan_id(f, len);
+  if (vid >= 0) {
+    if (vid == CFG_VLAN) handle_vlan(rxv, vlan_strip(rxv, f, len), stamped, ts);
+    return;
+  }
+  switch (frame_classify(f, len, mac, nif->ip, &u)) {
     case F_ARP_REQ:
       st.arp++;
-      send(build_arp_reply(txb, f, mac, ip));
+      send(build_arp_reply(txb, f, mac, nif->ip));
       break;
     case F_ICMP_ECHO:
       st.icmp++;
@@ -497,6 +556,19 @@ static void net_init(void) {
   status_set(ST_RUNNING, 0);
 }
 
+/* One frame of a reply's length that the switch throws away. */
+static void learn(struct nif* n) {
+  uint32_t at, t;
+  int stamped;
+  if (txg_ready(&n->txg)) return;
+  nif = n;
+  int dl = build_discard(txb, mac, nif->ip, NTP_FRAME_PAYLOAD);
+  if (send_soon(dl, &at, &t, &stamped) == 2 && prut_last_txstart != INT32_MIN)
+    txg_learn(&n->txg, prut_last_txstart);
+  st.tx_frames++;
+  nif = &lan;
+}
+
 /* Once a second: the counter's rate against the timer, and a Delay_Req. */
 static void measure(void) {
   uint32_t t;
@@ -514,12 +586,9 @@ static void measure(void) {
   int stamped;
   /* until the ready time of a reply-sized frame is known: one a second that
    * the switch throws away */
-  if (link.up && !txg_ready(&txg)) {
-    int dl = build_discard(txb, mac, ip, NTP_FRAME_PAYLOAD);
-    uint32_t at;
-    if (prut_send_soon(txb, dl, &at, &t, &stamped) == 2 && prut_last_txstart != INT32_MIN)
-      txg_learn(&txg, prut_last_txstart);
-    st.tx_frames++;
+  if (link.up) {
+    learn(&lan);
+    if (CFG_VLAN >= 0) learn(&vlan);
   }
   uint16_t seq;
   if (!link.up || !meas_dreq_due(&seq)) return;
@@ -527,17 +596,17 @@ static void measure(void) {
   /* a primer 200 us ahead: does its start time foretell the next one's? */
   uint32_t target = prut_target(TX_LEAD_US);
   int32_t first = INT32_MIN;
-  if (prut_send(txb, exp_build_primer(txb, mac, ip), target, &t, &stamped)) {
+  if (send_at(exp_build_primer(txb, mac, nif->ip), target, &t, &stamped)) {
     st.tx_frames++;
     first = prut_last_txstart;
   }
   target += 40000;
-  int len = ptp_build_delay_req(txb, mac, ip, CFG_MEAS_DOMAIN, seq);
-  if (!prut_send(txb, len, target, &t, &stamped)) { st.tx_err++; return; }
+  int len = ptp_build_delay_req(txb, mac, nif->ip, CFG_MEAS_DOMAIN, seq);
+  if (!send_at(len, target, &t, &stamped)) { st.tx_err++; return; }
 #else
   uint32_t target;
-  int len = ptp_build_delay_req(txb, mac, ip, CFG_MEAS_DOMAIN, seq);
-  if (!prut_send_soon(txb, len, &target, &t, &stamped)) { st.tx_err++; return; }
+  int len = ptp_build_delay_req(txb, mac, nif->ip, CFG_MEAS_DOMAIN, seq);
+  if (!send_soon(len, &target, &t, &stamped)) { st.tx_err++; return; }
 #endif
   st.tx_frames++;
   meas_dreq_sent(seq, stamped, t);
@@ -555,7 +624,9 @@ static void second(void) {
     if (link.up) {
       link_seen = 1;
       status_set(ST_LINK, (uint32_t)link.speed << 1 | (uint32_t)link.full);
-      txg_reset(&txg); /* a new link: the PHY's clock relation is new */
+      /* a new link: the PHY's clock relation is new */
+      txg_reset(&lan.txg);
+      txg_reset(&vlan.txg);
       announce = 3;
     } else {
       status_set(ST_RUNNING, 0);
@@ -564,7 +635,12 @@ static void second(void) {
   /* tells the switch and the neighbours where this address is */
   if (announce && link.up) {
     announce--;
-    send(build_arp_announce(txb, mac, ip, 60));
+    send(build_arp_announce(txb, mac, nif->ip, 60));
+    if (CFG_VLAN >= 0) {
+      nif = &vlan;
+      send(build_arp_announce(txb, mac, nif->ip, 60));
+      nif = &lan;
+    }
   }
   tb_second();
   if (net_ok) measure();
@@ -618,7 +694,7 @@ void fw_main(void) {
     memcpy(mac, fallback, 6);
   }
   memcpy(st.mac, mac, 6);
-  memcpy(st.ip, ip, 4);
+  memcpy(st.ip, lan.ip, 4);
 #ifdef CFG_MEAS_GM
   static const uint8_t gm[8] = CFG_MEAS_GM;
   meas_init(mac, gm);

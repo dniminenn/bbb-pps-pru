@@ -25,7 +25,8 @@ struct cpts_stats {
 void cpts_init(void);
 /* Empty the event FIFO. */
 void cpts_poll(void);
-/* Whether the hardware raises an event for this frame. */
+/* Whether the hardware raises an event for this frame: 0, or where its IPv4
+ * header starts. */
 int cpts_stamped(const uint8_t* frame, int len);
 /* Receive stamp of the frame just taken from the ring. 1 with *ts, or 0. */
 int cpts_rx_stamp(const uint8_t* frame, int len, uint32_t* ts);
