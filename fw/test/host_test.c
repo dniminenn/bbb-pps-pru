@@ -120,7 +120,7 @@ static void test_proto(void) {
   assert(frame_classify(f, 98, mac, ip, &u) == F_NONE);
 }
 
-static const uint8_t t_mac[6] = {0xB8, 0x3D, 0xF6, 0x01, 0xD9, 0xA0};
+static const uint8_t t_mac[6] = {0x02, 0x00, 0x5E, 0x10, 0x20, 0x30};
 static const uint8_t t_ip[4] = {192, 0, 2, 23};
 
 static void test_vlan(void) {
@@ -248,7 +248,7 @@ static void test_cmd(void) {
   s.link = 1; s.speed = 100; s.full_duplex = 1;
   const uint8_t m[6] = {0xd0, 0x39, 0x72, 0x01, 0xab, 0x0f};
   memcpy(s.mac, m, 6);
-  s.ip[0] = 192; s.ip[1] = 168; s.ip[2] = 0; s.ip[3] = 23;
+  s.ip[0] = 192; s.ip[1] = 0; s.ip[2] = 2; s.ip[3] = 23;
   s.rx_frames = 7; s.rstst = RSTST_WDT1; s.prev0 = status_word(ST_FAULT | FAULT_DABT);
   s.phy_id = 0x0007C0F1;
   static char t[1400];
@@ -398,7 +398,7 @@ static void test_ptpm(void) {
   uint8_t f[128], id[10];
   struct ptp_msg m;
   ptp_port_id(id, t_mac);
-  static const uint8_t want_id[10] = {0xB8, 0x3D, 0xF6, 0xFF, 0xFE, 0x01, 0xD9, 0xA0, 0, 1};
+  static const uint8_t want_id[10] = {0x02, 0x00, 0x5E, 0xFF, 0xFE, 0x10, 0x20, 0x30, 0, 1};
   assert(memcmp(id, want_id, 10) == 0);
 
   int len = ptp_build_delay_req(f, t_mac, t_ip, 0, 0x1234);
