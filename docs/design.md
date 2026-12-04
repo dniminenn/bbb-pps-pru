@@ -72,7 +72,7 @@ loaded at start.
 
 One board, a NEO-M8N, a 100 Mb link through unmanaged switches.
 
-- **Pulse fit:** about 7 ns RMS residual.
+- **Pulse fit:** 7 to 20 ns RMS residual.
 - **Timed write:** PRU1's write lands 153 to 162 ns after its target, with no outlier
   in 1,218 samples.
 - **Basic replies:** the transmission starts within 2 to 3 ns RMS of the time written

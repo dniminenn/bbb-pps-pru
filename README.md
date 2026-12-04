@@ -24,7 +24,7 @@ back to the Linux install on the same card.
 
 One board, a NEO-M8N, 100 Mb through unmanaged switches:
 
-- **Pulse fit:** about 7 ns RMS residual of the GPS pulses against the fitted clock.
+- **Pulse fit:** 7 to 20 ns RMS residual of the GPS pulses against the fitted clock.
 - **Transmit timing:** a basic NTP reply starts onto the wire within 2 to 3 ns RMS of
   the transmit time written in it.
 - **Holdover:** 200 s without GPS pulses, through a DS3231 retune it had not learned,
