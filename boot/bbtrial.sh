@@ -158,7 +158,7 @@ fw_checks() {   # $1 tag
     [ "$1" = r5 ] || return 0
     log "\$ udp burst: 200 at 5 ms, then 50 back-to-back"; udp burst 2>&1 | tee -a "$LOG"
     udp stats 2 > "$LOGDIR/$1-stats-burst.txt" 2>&1; cat "$LOGDIR/$1-stats-burst.txt" | tee -a "$LOG"
-    log "idle 200 s, no traffic from harold"; sleep 200
+    log "idle 200 s, no traffic from here"; sleep 200
     udp stats 2 > "$LOGDIR/$1-stats-idle.txt" 2>&1; cat "$LOGDIR/$1-stats-idle.txt" | tee -a "$LOG"
     log "\$ ping -c 5 after idle"; ping -c 5 -W 1 "$BIP" 2>&1 | tail -2 | tee -a "$LOG"
 }

@@ -121,7 +121,7 @@ static void test_proto(void) {
 }
 
 static const uint8_t t_mac[6] = {0xB8, 0x3D, 0xF6, 0x01, 0xD9, 0xA0};
-static const uint8_t t_ip[4] = {192, 168, 0, 23};
+static const uint8_t t_ip[4] = {192, 0, 2, 23};
 
 static void test_vlan(void) {
   uint8_t raw[VLAN_TAG + 64], out[64];
@@ -259,7 +259,7 @@ static void test_cmd(void) {
   assert(strstr(t, "\nup_s 4000000000\n"));
   assert(strstr(t, "\nlink 1\nspeed_mbps 100\nfull_duplex 1\n"));
   assert(strstr(t, "\nmac d0:39:72:01:ab:0f\n"));
-  assert(strstr(t, "\nip 192.168.0.23\n"));
+  assert(strstr(t, "\nip 192.0.2.23\n"));
   assert(strstr(t, "\nrx_frames 7\n"));
   assert(strstr(t, "\nphy_id 0x0007c0f1\n"));
   assert(strstr(t, "\nreset_reason wdt1\n"));
@@ -367,7 +367,7 @@ static void test_tsq(void) {
 }
 
 static const uint8_t gm_mac[6] = {0x00, 0x1B, 0x21, 1, 2, 3};
-static const uint8_t gm_ip[4] = {192, 168, 0, 9};
+static const uint8_t gm_ip[4] = {192, 0, 2, 9};
 
 static int mk_ptp(uint8_t* out, int type, int two_step, int domain, uint16_t seq, uint32_t sec,
                   uint32_t ns, int32_t corr_ns, const uint8_t* req) {
