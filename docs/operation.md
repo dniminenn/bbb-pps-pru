@@ -46,6 +46,12 @@ BB_HOST=debian@192.168.1.123 boot/bbclock.sh install
 ```
 
 It copies the image and the hook to the first partition and reboots into the image.
+
+A board that runs the image is updated over the network with `bbclock.sh update`: the
+image is asked for one boot of Linux, the new image is installed from there, and the
+board reboots into it. That takes about two minutes. If the new image does not come
+up, the board is back on Linux and the same command installs another.
+
 `bbclock.sh linux` brings Linux back once; the next reboot starts the image again.
 `bbclock.sh remove` takes the hook away.
 

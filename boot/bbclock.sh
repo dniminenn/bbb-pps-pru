@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The board as a clock that boots the bare image every time.
-# usage: bbclock.sh install   from Linux: put the image and the hook in place, reboot into it
+# usage: bbclock.sh update    from the firmware: through Linux, install the image, back into it
+#        bbclock.sh install   from Linux: put the image and the hook in place, reboot into it
 #        bbclock.sh linux     from the firmware: warm reset into Linux, once
 #        bbclock.sh remove    from Linux: take the hook away, the board boots Linux again
 #        bbclock.sh mark S0   from Linux: leave a word in RTC SCRATCH0 (tests the hook)
@@ -17,6 +18,8 @@ wait_ssh() { local i; for i in $(seq 1 "${1:-300}"); do ssh_b true 2>/dev/null &
 wait_ssh_gone() { local i; for i in $(seq 1 60); do ssh_b true 2>/dev/null || return 0; sleep 1; done; return 1; }
 
 case "${1:-}" in
+update)
+    "$0" linux && "$0" install ;;
 install)
     ssh_b true || die "Linux does not answer; use 'bbclock.sh linux' first"
     scp -q -o BatchMode=yes "$FW" "$HOST:/dev/shm/bb-image.bin" || die "copy failed"
@@ -40,5 +43,5 @@ mark)
     scp -q -o BatchMode=yes "$HERE/bbctl.py" "$HOST:/dev/shm/bbctl.py" || die "copy failed"
     ssh_b "sudo -n python3 /dev/shm/bbctl.py mark $2 0" || die "mark failed" ;;
 *)
-    echo "usage: bbclock.sh install|linux|remove|mark S0HEX" >&2; exit 1 ;;
+    echo "usage: bbclock.sh update|install|linux|remove|mark S0HEX" >&2; exit 1 ;;
 esac
