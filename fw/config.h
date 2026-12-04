@@ -53,10 +53,8 @@
 #define GPS_BAUD_COLD 9600 /* what the receiver speaks if it lost its settings */
 #define GPS_QUIET_S 5
 #define GPS_UNLABELLED_S 10
-/* Wire to time stamp, ns. A receive stamp is this much after the frame's
- * start reached the socket; a transmit stamp this much before it left.
- * Served time shows only their difference: it was measured against other
- * clocks on one network and is all on the receive side. */
+/* Latency between the wire and the time stamps, in nanoseconds: subtracted
+ * from receive stamps and added to transmit stamps. */
 #ifndef CAL_RX_NS
 #define CAL_RX_NS 970
 #endif

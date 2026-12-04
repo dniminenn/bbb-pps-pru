@@ -55,6 +55,23 @@ up, the board is back on Linux and the same command installs another.
 `bbclock.sh linux` brings Linux back once; the next reboot starts the image again.
 `bbclock.sh remove` takes the hook away.
 
+## Settings
+
+Settings are in [`fw/config.h`](../fw/config.h); change them and rebuild.
+
+- `CFG_IP`, `CFG_MAC`, `CFG_CMD_TOKEN`: the board's address and the token its commands
+  need. Define them in `fw/config.local.h`, which git ignores, to keep a board's own
+  values out of the repository. Replies go back to the Ethernet address a request came
+  from, so there is no netmask or gateway to set.
+- `CFG_VLAN`, `CFG_VLAN_IP`: a second address on a tagged VLAN, for time only.
+- `CFG_PTP_DOMAIN`: the PTP domain to serve in, or -1 for no PTP. `PTP_UTC_OFFSET` is TAI
+  minus UTC and has to follow leap seconds by hand.
+- `CFG_MEAS_DOMAIN`, `CFG_MEAS_GM`: the grandmaster the stamps are measured against.
+- `CAL_RX_NS`, `CAL_TX_NS`: latency between the wire and the time stamps. They were
+  calibrated against two observers on one network; another switch or cable needs its
+  own. The `C` command below sets them in the running image, to try a value against
+  an observer before it goes in `config.h`.
+
 ## Statistics and commands
 
 UDP port 9123. A one-letter datagram is answered with a page of `key value` lines:
@@ -77,6 +94,7 @@ Commands carry the token from `config.local.h`:
 | `S <token>` | save the learned table now |
 | `H <token> <seconds>` | act as if the pulses stopped for that long |
 | `W <token>` | stop feeding the watchdog |
+| `C <token> <rx_ns> <tx_ns>` | set the calibration until the next reset |
 
 [`tools/bbudp.py`](../tools/bbudp.py) sends them.
 

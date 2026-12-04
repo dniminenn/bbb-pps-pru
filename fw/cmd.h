@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 enum { CMD_STATS, CMD_RESET, CMD_WDT_STOP, CMD_DENIED, CMD_CPTS, CMD_SYNC, CMD_DREQ, CMD_PRU, CMD_PPS,
-       CMD_TB, CMD_LATCH, CMD_TXSTART, CMD_NTP, CMD_EXP_EVENTS, CMD_EXP_PAIRS, CMD_PRED, CMD_HOLD, CMD_PPS_IGNORE, CMD_STORE, CMD_LINUX };
+       CMD_TB, CMD_LATCH, CMD_TXSTART, CMD_NTP, CMD_EXP_EVENTS, CMD_EXP_PAIRS, CMD_PRED, CMD_HOLD, CMD_PPS_IGNORE, CMD_STORE, CMD_LINUX, CMD_CAL };
 
 /* "s" (or anything unknown): statistics. "c": time stamp unit. "m", "d":
  * Sync and Delay_Req pairs against the grandmaster. "q": PRUs. "p": PPS captures.
@@ -14,9 +14,12 @@ enum { CMD_STATS, CMD_RESET, CMD_WDT_STOP, CMD_DENIED, CMD_CPTS, CMD_SYNC, CMD_D
  * "H <token> <seconds>": act as if GPS pulses stop for that long, 0 to end; the
  * seconds are in *arg when it is given. "S <token>": save the learned
  * TCXO table now. "R <token>": warm reset. "L <token>": warm reset into Linux.
- * "W <token>": stop feeding the watchdog. One trailing newline is ignored.
+ * "W <token>": stop feeding the watchdog. "C <token> <rx_ns> <tx_ns>": set the
+ * calibration until the next reset. One trailing newline is ignored.
  * A state-changing letter with any other token is CMD_DENIED. */
 int cmd_parse(const uint8_t* p, int n, const char* token);
+/* The two numbers of an accepted "C". 0 if it is not well formed. */
+int cmd_cal(const uint8_t* p, int n, const char* token, int32_t* rx_ns, int32_t* tx_ns);
 /* The seconds of an accepted "H"; at most a day. */
 uint32_t cmd_seconds(const uint8_t* p, int n);
 

@@ -53,6 +53,12 @@ static struct nif lan = {CFG_IP, -1, {0}}, vlan = {CFG_VLAN_IP, CFG_VLAN, {0}};
 /* The one the frame in txb leaves on: the LAN except while a VLAN frame is handled. */
 static struct nif* nif = &lan;
 static uint32_t vlan_rx;
+static int32_t cal_rx_ns, cal_tx_ns;
+
+static void cal_set(int32_t rx_ns, int32_t tx_ns) {
+  cal_rx_ns = rx_ns;
+  cal_tx_ns = tx_ns;
+}
 static struct ptp_port ptp;
 static struct { uint32_t sync, follow_up, announce, delay_req, delay_resp, unmeas, untimed; } pst;
 #define NTP_FRAME_PAYLOAD 48
@@ -198,8 +204,8 @@ static int ntp_text(char* buf, int max) {
   ob_kv(&o, "txg_on_slot", lan.txg.on_slot);
   ob_kv(&o, "txg_off_slot", lan.txg.off_slot);
   ob_kv(&o, "txg_last_err", lan.txg.last_err);
-  ob_kv(&o, "cal_rx_ns", CAL_RX_NS);
-  ob_kv(&o, "cal_tx_ns", CAL_TX_NS);
+  ob_kv(&o, "cal_rx_ns", cal_rx_ns);
+  ob_kv(&o, "cal_tx_ns", cal_tx_ns);
   if (CFG_VLAN >= 0) {
     ob_kv(&o, "vlan_rx", vlan_rx);
     ob_kv(&o, "vlan_txg_lmin", vlan.txg.lmin);
@@ -251,7 +257,7 @@ static void ptp_second(void) {
   st.tx_frames++;
   pst.sync++;
   /* a Sync whose departure was not measured gets no Follow_Up: the client drops it */
-  if (!stamped || !tb_ntp_cpts(tx_ts, CAL_TX_NS, &s, &f)) { pst.unmeas++; return; }
+  if (!stamped || !tb_ntp_cpts(tx_ts, cal_tx_ns, &s, &f)) { pst.unmeas++; return; }
   struct ptp_time t;
   ptp_from_ntp(s, f, PTP_UTC_OFFSET, &t);
   n = ptp_follow_up(msg, &ptp, seq, &t);
@@ -265,7 +271,7 @@ static void ptp_delay(const struct udp_in* u, int stamped, uint32_t rx_ts) {
   uint32_t s, f;
   if (CFG_PTP_DOMAIN < 0 || !ptp_delay_req_ok(u->payload, u->plen, &ptp)) return;
   pst.delay_req++;
-  if (!stamped || !tb_locked() || !tb_ntp_cpts(rx_ts, -CAL_RX_NS, &s, &f)) { pst.untimed++; return; }
+  if (!stamped || !tb_locked() || !tb_ntp_cpts(rx_ts, -cal_rx_ns, &s, &f)) { pst.untimed++; return; }
   struct ptp_time t;
   ptp_from_ntp(s, f, PTP_UTC_OFFSET, &t);
   int n = ptp_delay_resp(msg, &ptp, u->payload, &t, 0);
@@ -281,7 +287,7 @@ static void ntp(const struct udp_in* u, int stamped, uint32_t rx_ts) {
   if (!ntp_request_ok(u->payload, u->plen)) { ns.bad++; return; }
   struct ntp_peer* p = ntp_peer_for(u->src_ip);
   int32_t to_end = ntp_frame_ns(u->plen, nif->vid >= 0, (uint32_t)link.speed);
-  int locked = tb_locked() && stamped && tb_ntp_cpts(rx_ts, to_end - CAL_RX_NS, &t2s, &t2f);
+  int locked = tb_locked() && stamped && tb_ntp_cpts(rx_ts, to_end - cal_rx_ns, &t2s, &t2f);
   if (!locked) {
     ns.unlocked++;
     ntp_reply(rsp, u->payload, p, 0, 0, 0, 0, 65536);
@@ -308,7 +314,7 @@ static void ntp(const struct udp_in* u, int stamped, uint32_t rx_ts) {
   }
   if (!primed) target = prut_target(TX_LEAD_US);
   /* an unlocked clock was answered above: this cannot fail here */
-  if (!il && tb_ntp_tsctr(target, (lat + CAL_TX_NS) * 13107, &t3s, &t3f)) {
+  if (!il && tb_ntp_tsctr(target, (lat + cal_tx_ns) * NS_Q16, &t3s, &t3f)) {
     put32(rsp + 40, t3s);
     put32(rsp + 44, t3f);
   }
@@ -339,11 +345,11 @@ static void ntp(const struct udp_in* u, int stamped, uint32_t rx_ts) {
     }
   }
   /* what the next interleaved reply reports: the measured departure */
-  if (tx_stamped && tb_ntp_cpts(tx_ts, CAL_TX_NS, &t3s, &t3f)) ntp_sent(p, rsp, t3s, t3f);
+  if (tx_stamped && tb_ntp_cpts(tx_ts, cal_tx_ns, &t3s, &t3f)) ntp_sent(p, rsp, t3s, t3f);
   else {
     ns.unstamped++;
     /* no stamp: the time it was started for */
-    if (tb_ntp_tsctr(target, (lat + CAL_TX_NS) * 13107, &t3s, &t3f)) ntp_sent(p, rsp, t3s, t3f);
+    if (tb_ntp_tsctr(target, (lat + cal_tx_ns) * NS_Q16, &t3s, &t3f)) ntp_sent(p, rsp, t3s, t3f);
   }
 }
 
@@ -433,6 +439,15 @@ static void stats_port(const struct udp_in* u) {
       tb_ignore_pps(cmd_seconds(u->payload, u->plen));
       n = tb_hold_text(text, sizeof text);
       break;
+    case CMD_CAL: {
+      int32_t rx, tx;
+      struct ob o = {text, text + sizeof text};
+      if (cmd_cal(u->payload, u->plen, CFG_CMD_TOKEN, &rx, &tx)) cal_set(rx, tx);
+      ob_kv(&o, "cal_rx_ns", cal_rx_ns);
+      ob_kv(&o, "cal_tx_ns", cal_tx_ns);
+      n = (int)(o.p - text);
+      break;
+    }
     default:
       snapshot();
       n = stats_text(text, sizeof text, &st, VERSION);
@@ -705,6 +720,7 @@ void fw_main(void) {
   status_set(ST_PINMUX, 0);
   net_init();
   div_selftest();
+  cal_set(CAL_RX_NS, CAL_TX_NS);
   tb_init();
   meas_set_clock(clock_of_cpts);
   ptp_port_init(&ptp, mac, (uint8_t)(CFG_PTP_DOMAIN < 0 ? 0 : CFG_PTP_DOMAIN));

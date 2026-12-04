@@ -21,6 +21,7 @@ int64_t tb_grow_ns(void); /* the part of that which holdover added */
 void tb_ignore_pps(uint32_t s);
 int tb_hold_text(char* buf, int max);
 /* NTP time of eCAP count t plus extra_q16 ticks (Q16). 0 when not locked. */
+#define NS_Q16 13107 /* ticks per nanosecond, Q16: a tick is 5 ns */
 int tb_ntp_tsctr(uint32_t t, int32_t extra_q16, uint32_t* sec, uint32_t* frac);
 /* NTP time of a CPTS count from now or the last two seconds, moved by
  * shift_ns. 0 when not locked or the counters are not yet related. */

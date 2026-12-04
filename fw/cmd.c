@@ -3,6 +3,33 @@
 #include "lib.h"
 #include "reg.h"
 
+/* " <number>" at p[i]: the index after it, or -1. An optional minus and one to six digits. */
+static int take_int(const uint8_t* p, int n, int i, int32_t* v) {
+  if (i >= n || p[i] != ' ') return -1;
+  i++;
+  int neg = i < n && p[i] == '-', d = 0;
+  int32_t x = 0;
+  if (neg) i++;
+  for (; i < n && p[i] >= '0' && p[i] <= '9' && d < 7; i++, d++) x = x * 10 + (p[i] - '0');
+  if (d < 1 || d > 6) return -1;
+  *v = neg ? -x : x;
+  return i;
+}
+
+/* t: the token's length */
+static int cal_args(const uint8_t* p, int n, int t, int32_t* rx_ns, int32_t* tx_ns) {
+  int i = take_int(p, n, t + 2, rx_ns);
+  if (i < 0) return 0;
+  return take_int(p, n, i, tx_ns) == n;
+}
+
+int cmd_cal(const uint8_t* p, int n, const char* token, int32_t* rx_ns, int32_t* tx_ns) {
+  if (n > 0 && p[n - 1] == '\n') n--;
+  int t = 0;
+  while (token[t]) t++;
+  return cal_args(p, n, t, rx_ns, tx_ns);
+}
+
 int cmd_parse(const uint8_t* p, int n, const char* token) {
   if (n > 0 && p[n - 1] == '\n') n--;
   if (n == 0) return CMD_STATS;
@@ -20,10 +47,14 @@ int cmd_parse(const uint8_t* p, int n, const char* token) {
   if (n == 1 && c == 'u') return CMD_EXP_PAIRS;
   if (n == 1 && c == 'b') return CMD_PRED;
   if (n == 1 && c == 'h') return CMD_HOLD;
-  if (c != 'R' && c != 'W' && c != 'H' && c != 'S' && c != 'L') return CMD_STATS;
+  if (c != 'R' && c != 'W' && c != 'H' && c != 'S' && c != 'L' && c != 'C') return CMD_STATS;
   int t = 0;
   while (token[t]) t++;
   if (n < t + 2 || p[1] != ' ' || memcmp(p + 2, token, (size_t)t) != 0) return CMD_DENIED;
+  if (c == 'C') {
+    int32_t rx, tx;
+    return cal_args(p, n, t, &rx, &tx) ? CMD_CAL : CMD_DENIED;
+  }
   if (c == 'H') {
     /* a space and one to five digits, no more than a day */
     int d = n - (t + 3);

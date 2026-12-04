@@ -141,7 +141,7 @@ int tb_ntp_cpts(uint32_t c, int32_t shift_ns, uint32_t* sec, uint32_t* frac) {
   if (!prut_k(&k)) return 0;
   uint32_t t = pru_cpts_to_tsctr(c, k, pru_tsctr(), &rem);
   /* 65536 / 5 ticks per ns */
-  return clk_ntp(t, ((int32_t)rem + shift_ns) * 13107, sec, frac);
+  return clk_ntp(t, ((int32_t)rem + shift_ns) * NS_Q16, sec, frac);
 }
 
 int tb_text(char* buf, int max) {

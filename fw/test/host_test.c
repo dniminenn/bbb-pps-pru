@@ -191,6 +191,20 @@ static void test_cmd(void) {
   assert(cmd_parse((const uint8_t*)"H hunter3 600", 13, tok) == CMD_DENIED);
   assert(cmd_parse((const uint8_t*)"H 600", 5, tok) == CMD_DENIED);
   assert(cmd_parse((const uint8_t*)"R hunter2 1", 11, tok) == CMD_DENIED);
+  int32_t rx = 0, tx = 0;
+  assert(cmd_parse((const uint8_t*)"C hunter2 970 0\n", 16, tok) == CMD_CAL);
+  assert(cmd_cal((const uint8_t*)"C hunter2 970 0\n", 16, tok, &rx, &tx) && rx == 970 && tx == 0);
+  assert(cmd_parse((const uint8_t*)"C hunter2 -15 200", 17, tok) == CMD_CAL);
+  assert(cmd_cal((const uint8_t*)"C hunter2 -15 200", 17, tok, &rx, &tx) && rx == -15 && tx == 200);
+  assert(cmd_parse((const uint8_t*)"C hunter2 999999 -999999", 24, tok) == CMD_CAL);
+  assert(cmd_parse((const uint8_t*)"C hunter2 1000000 0", 19, tok) == CMD_DENIED);
+  assert(cmd_parse((const uint8_t*)"C hunter2 970", 13, tok) == CMD_DENIED);
+  assert(cmd_parse((const uint8_t*)"C hunter2 970 0 1", 17, tok) == CMD_DENIED);
+  assert(cmd_parse((const uint8_t*)"C hunter2 970 x", 15, tok) == CMD_DENIED);
+  assert(cmd_parse((const uint8_t*)"C hunter2 - 0", 13, tok) == CMD_DENIED);
+  assert(cmd_parse((const uint8_t*)"C hunter2", 9, tok) == CMD_DENIED);
+  assert(cmd_parse((const uint8_t*)"C hunter3 970 0", 15, tok) == CMD_DENIED);
+  assert(cmd_parse((const uint8_t*)"C", 1, tok) == CMD_DENIED);
   /* one-byte state changes, wrong, short, long and prefixed tokens */
   assert(cmd_parse((const uint8_t*)"R", 1, tok) == CMD_DENIED);
   assert(cmd_parse((const uint8_t*)"W", 1, tok) == CMD_DENIED);
