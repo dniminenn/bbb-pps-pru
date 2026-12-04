@@ -64,6 +64,8 @@ Settings are in [`fw/config.h`](../fw/config.h); change them and rebuild.
   values out of the repository. Replies go back to the Ethernet address a request came
   from, so there is no netmask or gateway to set.
 - `CFG_VLAN`, `CFG_VLAN_IP`: a second address on a tagged VLAN, for time only.
+- `CFG_PROBES`: up to four NTP servers to measure against this clock, each with
+  whether it is on the VLAN.
 - `CFG_PTP_DOMAIN`: the PTP domain to serve in, or -1 for no PTP. `PTP_UTC_OFFSET` is TAI
   minus UTC and has to follow leap seconds by hand.
 - `CFG_MEAS_DOMAIN`, `CFG_MEAS_GM`: the grandmaster the stamps are measured against.
@@ -84,6 +86,7 @@ UDP port 9123. A one-letter datagram is answered with a page of `key value` line
 | `h` | holdover, DS3231, table store |
 | `n` | NTP, PTP, transmit grid |
 | `q` | PRUs, timed sends |
+| `o` | other servers as measured from here |
 
 Commands carry the token from `config.local.h`:
 

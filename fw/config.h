@@ -17,6 +17,9 @@
 #define CFG_VLAN_IP {0, 0, 0, 0}
 #endif
 
+/* CFG_PROBES: up to four NTP servers to measure against this clock, each an
+ * address and whether it is on the VLAN: {{{192, 168, 1, 5}, 0}, {{192, 168, 10, 5}, 1}} */
+
 #ifndef CFG_MAC
 #define CFG_MAC {0x02, 0x00, 0x00, 0x00, 0x00, 0x01}
 #endif

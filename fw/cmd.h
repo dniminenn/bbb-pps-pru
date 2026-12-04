@@ -4,13 +4,14 @@
 #include <stdint.h>
 
 enum { CMD_STATS, CMD_RESET, CMD_WDT_STOP, CMD_DENIED, CMD_CPTS, CMD_SYNC, CMD_DREQ, CMD_PRU, CMD_PPS,
-       CMD_TB, CMD_LATCH, CMD_TXSTART, CMD_NTP, CMD_EXP_EVENTS, CMD_EXP_PAIRS, CMD_PRED, CMD_HOLD, CMD_PPS_IGNORE, CMD_STORE, CMD_LINUX, CMD_CAL };
+       CMD_TB, CMD_LATCH, CMD_TXSTART, CMD_NTP, CMD_EXP_EVENTS, CMD_EXP_PAIRS, CMD_PRED, CMD_HOLD, CMD_PPS_IGNORE, CMD_STORE, CMD_LINUX, CMD_CAL, CMD_PROBE };
 
 /* "s" (or anything unknown): statistics. "c": time stamp unit. "m", "d":
  * Sync and Delay_Req pairs against the grandmaster. "q": PRUs. "p": PPS captures.
  * "g": GPS and clock. "l", "t": timed-write latencies. "n": NTP server.
  * "e", "u": experiment events and transmit-start pairs. "b": how far basic
- * replies left from when they said. "h": holdover.
+ * replies left from when they said. "h": holdover. "o": other servers as
+ * measured from here.
  * "H <token> <seconds>": act as if GPS pulses stop for that long, 0 to end; the
  * seconds are in *arg when it is given. "S <token>": save the learned
  * TCXO table now. "R <token>": warm reset. "L <token>": warm reset into Linux.

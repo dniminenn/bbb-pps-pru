@@ -14,6 +14,7 @@
 #include "lib.h"
 #include "meas.h"
 #include "ntp.h"
+#include "ntpc.h"
 #include "proto.h"
 #include "ptp.h"
 #include "prut.h"
@@ -353,6 +354,88 @@ static void ntp(const struct udp_in* u, int stamped, uint32_t rx_ts) {
   }
 }
 
+/* --- other servers, measured against this clock ------------------------- */
+
+#define PROBE_MAX 4
+#define PROBE_PORT 0xC400 /* our port for server i is this plus i */
+struct probe_cfg { uint8_t ip[4]; uint8_t on_vlan; };
+#ifdef CFG_PROBES
+static const struct probe_cfg probe_cfg[] = CFG_PROBES;
+#define NPROBE ((int)(sizeof probe_cfg / sizeof probe_cfg[0]))
+_Static_assert(sizeof probe_cfg / sizeof probe_cfg[0] <= PROBE_MAX, "too many CFG_PROBES");
+#else
+static const struct probe_cfg probe_cfg[1];
+#define NPROBE 0
+#endif
+static struct { struct ntpc c; uint8_t mac[6]; int have_mac, misses; } probe[PROBE_MAX];
+static int probe_i;
+
+static struct nif* probe_nif(int i) { return probe_cfg[i].on_vlan ? &vlan : &lan; }
+
+/* Any ARP packet from a server we measure says where it is. */
+static void arp_learn(const uint8_t* f, int len) {
+  const uint8_t *m, *a;
+  if (!arp_sender(f, len, &m, &a)) return;
+  for (int i = 0; i < NPROBE; i++) {
+    if (probe_nif(i) != nif || memcmp(a, probe_cfg[i].ip, 4) != 0) continue;
+    memcpy(probe[i].mac, m, 6);
+    probe[i].have_mac = 1;
+  }
+}
+
+/* One request to server i, or an empty slot while this clock is no reference. */
+static void probe_send(int i) {
+  struct ntpc* c = &probe[i].c;
+  uint8_t req[48];
+  uint32_t at, ts, s = 0, f = 0;
+  int stamped;
+  /* a server that stopped answering may have a new Ethernet address */
+  if (c->pending && ++probe[i].misses >= 5) {
+    probe[i].have_mac = 0;
+    probe[i].misses = 0;
+  }
+  nif = probe_nif(i);
+  if (!net_ok || !link.up || !tb_locked() || tb_holdover()) {
+    ntpc_skip(c);
+  } else if (!probe[i].have_mac) {
+    ntpc_skip(c);
+    send(build_arp_request(txb, mac, nif->ip, probe_cfg[i].ip));
+  } else {
+    ntpc_request(c, req);
+    int len = build_udp(txb, mac, nif->ip, probe[i].mac, probe_cfg[i].ip, (uint16_t)(PROBE_PORT + i), 123, req, 48);
+    udp_finish(txb);
+    int sent = send_soon(len, &at, &ts, &stamped);
+    if (sent) st.tx_frames++;
+    ntpc_sent(c, sent && stamped && tb_ntp_cpts(ts, cal_tx_ns, &s, &f), (uint64_t)s << 32 | f);
+  }
+  nif = &lan;
+}
+
+/* 1 if the datagram is for the client, whatever it is worth. */
+static int probe_reply(const struct udp_in* u, int stamped, uint32_t ts) {
+  int i = u->dport - PROBE_PORT;
+  if (u->sport != 123 || i < 0 || i >= NPROBE) return 0;
+  if (probe_nif(i) != nif || memcmp(u->src_ip, probe_cfg[i].ip, 4) != 0) return 1;
+  uint32_t s = 0, f = 0;
+  int32_t to_end = ntp_frame_ns(u->plen, nif->vid >= 0, (uint32_t)link.speed);
+  int ok = stamped && tb_ntp_cpts(ts, to_end - cal_rx_ns, &s, &f);
+  if (ntpc_reply(&probe[i].c, u->payload, u->plen, ok, (uint64_t)s << 32 | f)) probe[i].misses = 0;
+  return 1;
+}
+
+static int probe_text(char* buf, int max) {
+  struct ob o = {buf, buf + max};
+  for (int i = 0; i < NPROBE; i++) {
+    ob_s(&o, "target "); ob_d(&o, i);
+    for (int k = 0; k < 4; k++) { ob_s(&o, k ? "." : " "); ob_d(&o, probe_cfg[i].ip[k]); }
+    ob_s(&o, " "); ob_d(&o, probe[i].c.sent);
+    ob_s(&o, " "); ob_d(&o, probe[i].c.ok);
+    ob_s(&o, "\n");
+    ntpc_text(&probe[i].c, i, &o);
+  }
+  return (int)(o.p - buf);
+}
+
 static void div_selftest(void) {
   volatile uint32_t a = 1000000007u, b = 12345u;
   volatile int32_t c = -1000000007, d = 12345;
@@ -439,6 +522,9 @@ static void stats_port(const struct udp_in* u) {
       tb_ignore_pps(cmd_seconds(u->payload, u->plen));
       n = tb_hold_text(text, sizeof text);
       break;
+    case CMD_PROBE:
+      n = probe_text(text, sizeof text);
+      break;
     case CMD_CAL: {
       int32_t rx, tx;
       struct ob o = {text, text + sizeof text};
@@ -463,11 +549,13 @@ static void stats_port(const struct udp_in* u) {
 static void handle_vlan(const uint8_t* f, int len, int stamped, uint32_t ts) {
   struct udp_in u;
   nif = &vlan;
+  arp_learn(f, len);
   switch (frame_classify(f, len, mac, nif->ip, &u)) {
     case F_ARP_REQ: send(build_arp_reply(txb, f, mac, nif->ip)); break;
     case F_ICMP_ECHO: send(build_icmp_reply(txb, f, len)); break;
     case F_UDP:
       if (u.dport == 123) ntp(&u, stamped, ts);
+      else probe_reply(&u, stamped, ts);
       break;
     default: nif = &lan; return;
   }
@@ -482,6 +570,7 @@ static void handle(const uint8_t* f, int len, int stamped, uint32_t ts) {
     if (vid == CFG_VLAN) handle_vlan(rxv, vlan_strip(rxv, f, len), stamped, ts);
     return;
   }
+  arp_learn(f, len);
   switch (frame_classify(f, len, mac, nif->ip, &u)) {
     case F_ARP_REQ:
       st.arp++;
@@ -493,6 +582,8 @@ static void handle(const uint8_t* f, int len, int stamped, uint32_t ts) {
       send(build_icmp_reply(txb, f, len));
       break;
     case F_UDP:
+      /* an answer to our own question is not someone speaking to this board */
+      if (probe_reply(&u, stamped, ts)) return;
       st.udp++;
       last_peer_s = st.up_s;
       if (u.dport == STATS_PORT) stats_port(&u);
@@ -721,6 +812,7 @@ void fw_main(void) {
   net_init();
   div_selftest();
   cal_set(CAL_RX_NS, CAL_TX_NS);
+  for (int i = 0; i < NPROBE; i++) ntpc_init(&probe[i].c, ticks() + 0x9E3779B9u * (uint32_t)(i + 1));
   tb_init();
   meas_set_clock(clock_of_cpts);
   ptp_port_init(&ptp, mac, (uint8_t)(CFG_PTP_DOMAIN < 0 ? 0 : CFG_PTP_DOMAIN));
@@ -742,7 +834,10 @@ void fw_main(void) {
     if ((uint32_t)(now - t_sec) >= tick_hz) {
       t_sec += tick_hz;
       second();
+      probe_i = 0;
     }
+    /* the servers one after another, an eighth of a second apart */
+    if (probe_i < NPROBE && (uint32_t)(now - t_sec) >= (uint32_t)(probe_i + 1) * (tick_hz / 8)) probe_send(probe_i++);
     if (reset_pending && (int32_t)(now - reset_at) >= 0) hw_warm_reset();
   }
 }

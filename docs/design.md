@@ -55,6 +55,16 @@ time stamps on gigabit ports, one on each network, read this board at zero: unca
 both read it 0.5 µs ahead. The figure includes whatever asymmetry the path between a
 100 Mb port and a gigabit observer has, so another network needs its own value.
 
+## Measuring other servers
+
+With `CFG_PROBES` set the board is also an NTP client of up to four servers. It sends
+each one request a second, stamps both ends of the exchange with the CPTS and scores it
+against its own clock, in interleaved mode when the server offers it. Nothing it
+measures steers the clock, and while it has no GPS it asks nothing.
+
+Statistics page `o` holds the last exchanges of each server, one line for each second,
+so a collector that misses a few polls loses nothing.
+
 ## PTP
 
 With `CFG_PTP_DOMAIN` set to a domain number the board is a two-step grandmaster:
@@ -92,6 +102,8 @@ One board, a NEO-M8N, a 100 Mb link through unmanaged switches.
   network and one on the VLAN, read the calibrated board within 35 ns of themselves
   over a few minutes in two runs, with 20 ns of scatter over a minute. They read each
   other within 27 ns.
+- **As an observer:** in a first run of 16 s the board read three other GPS clocks at
+  +5, −35 and +4 ns.
 - **Holdover:** 200 s without pulses, through a retune the table had not seen: +95 to
   −300 ns against another GPS clock, locked again within 10 s.
 

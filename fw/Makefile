@@ -9,7 +9,7 @@ HOSTCC ?= cc
 B := build
 SRC_C := main.c hw.c cpsw.c cpts.c tsq.c ptpm.c meas.c prut.c tb.c uart.c exp.c status.c cmd.c eth.c \
   proto.c lib.c \
-  clock.c nmea.c ubx.c ntp.c ptp.c txg.c div.c i2c.c ds3231.c tcxo.c tblpack.c estore.c \
+  clock.c nmea.c ubx.c ntp.c ntpc.c ptp.c txg.c div.c i2c.c ds3231.c tcxo.c tblpack.c estore.c \
   pru.c pru_proto.c pru_time.c pru_images.c
 vpath %.c ../pru
 SRC_S := vectors.S start.S divrt.S
@@ -55,6 +55,9 @@ test: | $(B)
 	$(HOSTCC) -std=gnu11 -O2 -Wall -Wextra -Werror -I. -I../pru -o $(B)/estore_test \
 	  test/estore_test.c estore.c tblpack.c tcxo.c lib.c -lm
 	$(B)/estore_test
+	$(HOSTCC) -std=gnu11 -O2 -Wall -Wextra -Werror -I. -o $(B)/ntpc_test \
+	  test/ntpc_test.c ntpc.c ntp.c proto.c lib.c
+	$(B)/ntpc_test
 
 $(B):
 	mkdir -p $(B)

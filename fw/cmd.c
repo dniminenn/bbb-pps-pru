@@ -47,6 +47,7 @@ int cmd_parse(const uint8_t* p, int n, const char* token) {
   if (n == 1 && c == 'u') return CMD_EXP_PAIRS;
   if (n == 1 && c == 'b') return CMD_PRED;
   if (n == 1 && c == 'h') return CMD_HOLD;
+  if (n == 1 && c == 'o') return CMD_PROBE;
   if (c != 'R' && c != 'W' && c != 'H' && c != 'S' && c != 'L' && c != 'C') return CMD_STATS;
   int t = 0;
   while (token[t]) t++;

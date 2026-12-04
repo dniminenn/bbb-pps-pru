@@ -5,3 +5,5 @@
 /* optional, an address on a tagged VLAN for time only:
  * #define CFG_VLAN 10
  * #define CFG_VLAN_IP {192, 168, 10, 123} */
+/* optional, other NTP servers to measure, each with 1 if it is on the VLAN:
+ * #define CFG_PROBES {{{192, 168, 1, 5}, 0}} */

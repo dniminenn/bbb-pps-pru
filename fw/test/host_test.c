@@ -142,6 +142,24 @@ static void test_vlan(void) {
   assert(vlan_id(t, 17) == -1);
 }
 
+static void test_arp(void) {
+  static const uint8_t mac[6] = {2, 0, 0, 0, 0, 1}, ip[4] = {10, 0, 0, 1}, peer[4] = {10, 0, 0, 9};
+  uint8_t req[64], rep[64];
+  const uint8_t *m, *a;
+  assert(build_arp_request(req, mac, ip, peer) == 60);
+  assert(req[0] == 0xFF && req[5] == 0xFF && req[12] == 0x08 && req[13] == 0x06 && req[21] == 1);
+  assert(memcmp(req + 38, peer, 4) == 0);
+  assert(arp_sender(req, 60, &m, &a) && memcmp(m, mac, 6) == 0 && memcmp(a, ip, 4) == 0);
+  /* the peer answers it as this code would */
+  static const uint8_t pmac[6] = {2, 0, 0, 0, 0, 9};
+  assert(frame_classify(req, 60, pmac, peer, &(struct udp_in){0}) == F_ARP_REQ);
+  assert(build_arp_reply(rep, req, pmac, peer) == 60 && rep[21] == 2);
+  assert(arp_sender(rep, 60, &m, &a) && memcmp(m, pmac, 6) == 0 && memcmp(a, peer, 4) == 0);
+  assert(!arp_sender(rep, 41, &m, &a));
+  rep[12] = 0x08; rep[13] = 0x00;
+  assert(!arp_sender(rep, 60, &m, &a));
+}
+
 static void test_discard(void) {
   uint8_t f[128];
   for (int plen = 0; plen <= 48; plen += 48) {
@@ -172,6 +190,7 @@ static void test_cmd(void) {
   assert(cmd_parse((const uint8_t*)"R hunter2\n", 10, tok) == CMD_RESET);
   assert(cmd_parse((const uint8_t*)"W hunter2", 9, tok) == CMD_WDT_STOP);
   assert(cmd_parse((const uint8_t*)"h", 1, tok) == CMD_HOLD);
+  assert(cmd_parse((const uint8_t*)"o", 1, tok) == CMD_PROBE);
   assert(cmd_parse((const uint8_t*)"S hunter2", 9, tok) == CMD_STORE);
   assert(cmd_parse((const uint8_t*)"S hunter3", 9, tok) == CMD_DENIED);
   assert(cmd_parse((const uint8_t*)"S", 1, tok) == CMD_DENIED);
@@ -506,6 +525,7 @@ int main(void) {
   test_cmd();
   test_eth();
   test_vlan();
+  test_arp();
   test_discard();
   test_tsq();
   test_ptpm();
