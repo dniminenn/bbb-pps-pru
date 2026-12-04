@@ -99,11 +99,13 @@ One board, a NEO-M8N, a 100 Mb link through unmanaged switches.
 - **Basic replies:** the transmission starts within 2 to 3 ns RMS of the time written
   in the reply. In the last runs every primed reply started on its grid point.
 - **Served time:** two GPS clocks with hardware time stamps, one on the untagged
-  network and one on the VLAN, read the calibrated board within 35 ns of themselves
-  over a few minutes in two runs, with 20 ns of scatter over a minute. They read each
-  other within 27 ns.
-- **As an observer:** in a first run of 16 s the board read three other GPS clocks at
-  +5, −35 and +4 ns.
+  network and one on the VLAN, read the calibrated board within 45 ns of themselves
+  over half an hour: the one-minute means wander between +30 and −45 ns, by tens of
+  nanoseconds over minutes, with no restart or link change in between. They read each
+  other within 27 ns. Each clock has its own GPS receiver; which of them moves is not
+  established.
+- **As an observer:** half an hour into a run the board read three other GPS clocks
+  at +37 to +42 ns, the mirror image of what they read of it at that moment.
 - **Holdover:** 200 s without pulses, through a retune the table had not seen: +95 to
   −300 ns against another GPS clock, locked again within 10 s.
 

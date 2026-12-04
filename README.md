@@ -28,7 +28,8 @@ One board, a NEO-M8N, 100 Mb through unmanaged switches:
 - **Transmit timing:** a basic NTP reply starts onto the wire within 2 to 3 ns RMS of
   the transmit time written in it.
 - **Served time:** two other GPS clocks with hardware time stamps read the calibrated
-  board within 35 ns of themselves, with 20 ns of scatter over a minute.
+  board within 45 ns of themselves over half an hour, one-minute means wandering between
+  +30 and −45 ns.
 - **Holdover:** 200 s without GPS pulses, through a DS3231 retune it had not learned,
   stayed within +95 to -300 ns of another GPS clock.
 
