@@ -12,6 +12,9 @@ struct ntp_peer {
 #define NTP_PEERS 64
 struct ntp_peer* ntp_peer_for(const uint8_t ip[4]);
 int ntp_request_ok(const uint8_t* req, int len);
+/* From a request's first bit on the wire to its last, ns: NTP receive times are
+ * taken at the end of the frame, as chrony does. plen: the UDP payload. */
+int32_t ntp_frame_ns(int plen, uint32_t speed_mbps);
 /* Fill a 48-byte response. Returns 1 when it is interleaved (RFC 9769), in
  * which case the transmit field already holds the previous measured stamp;
  * returns 0 for basic mode, where the caller writes the transmit field. */

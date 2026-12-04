@@ -242,7 +242,8 @@ static void ntp(const struct udp_in* u, int stamped, uint32_t rx_ts) {
   ns.req++;
   if (!ntp_request_ok(u->payload, u->plen)) { ns.bad++; return; }
   struct ntp_peer* p = ntp_peer_for(u->src_ip);
-  int locked = tb_locked() && stamped && tb_ntp_cpts(rx_ts, -CAL_RX_NS, &t2s, &t2f);
+  int32_t to_end = ntp_frame_ns(u->plen, link.speed);
+  int locked = tb_locked() && stamped && tb_ntp_cpts(rx_ts, to_end - CAL_RX_NS, &t2s, &t2f);
   if (!locked) {
     ns.unlocked++;
     ntp_reply(rsp, u->payload, p, 0, 0, 0, 0, 65536);

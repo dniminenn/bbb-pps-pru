@@ -30,7 +30,8 @@ UBX-NAV-PVT it asks for that message.
 
 ## NTP
 
-A request's receive time is its CPTS stamp. A reply's transmit time has to be in the
+A request's receive time is its CPTS stamp moved to the end of the frame, where
+NTP receive times are taken: chrony does the same with its hardware stamps. A reply's transmit time has to be in the
 reply before it leaves, so the firmware decides when it will leave and then makes that
 happen: PRU1 starts the transmission at a chosen count.
 

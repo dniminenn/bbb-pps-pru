@@ -211,6 +211,7 @@ static void test_ntp(void) {
   uint8_t req[48] = {0x23};
   for (int i = 40; i < 48; i++) req[i] = (uint8_t)(0xA0 + i);
   assert(ntp_request_ok(req, 48) && !ntp_request_ok(req, 47));
+  assert(ntp_frame_ns(48, 100) == 7520 && ntp_frame_ns(48, 10) == 75200);
   /* first exchange is basic */
   struct ntp_peer* p = ntp_peer_for(pip);
   uint8_t rsp[48];
