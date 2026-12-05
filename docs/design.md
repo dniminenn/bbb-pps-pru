@@ -102,23 +102,45 @@ loaded at start.
 
 ## Measured
 
-One board, a NEO-M8N, a 100 Mb link through unmanaged switches.
+One board, a NEO-M8N, a 100 Mb link through unmanaged switches. Where a figure is from
+"the long run", that is 15 hours in service at 21 to 24 °C, answering 175,000 requests.
 
-- **Pulse fit:** 1.4 to 6.5 ns RMS residual, 2.7 ns in the middle, with every pulse
-  taken where the receiver says it should have been. Without that, 7 to 20 ns.
+- **Pulse fit:** over the long run 1.2 to 9.0 ns RMS residual, 2.9 ns in the middle,
+  with every pulse taken where the receiver says it should have been: 34 of 53,900
+  pulses came without that word, and none was rejected. Without it, 7 to 20 ns.
 - **Timed write:** PRU1's write lands 153 to 162 ns after its target, with no outlier
   in 1,218 samples.
 - **Basic replies:** the transmission starts within 2 to 3 ns RMS of the time written
-  in the reply. In the last runs every primed reply started on its grid point.
-- **Served time:** a GPS clock with hardware time stamps on the untagged network read
-  the calibrated board over half an hour at −27 ns, its one-minute means between −43
-  and −9 ns with 7 ns of scatter. With a line for a fit and no edge message the same
-  clock had seen 15 ns of scatter over a range of 72 ns. A second GPS clock, on the
-  VLAN, stepped 40 ns against both of them in that half hour and resolves less. Each
-  clock has its own GPS receiver. What is left is slow, about 20 ns over a few
-  minutes, and its cause is not established.
-- **As an observer:** over the same half hour the board read that clock at +26 ns,
-  the mirror image of what it read of the board.
+  in the reply. Over the long run all 16,800 primed replies started on their grid
+  point, and no request went unanswered for want of a stamp.
+- **Served time:** over the long run three other GPS clocks with hardware time stamps
+  each asked once a second in interleaved mode:
+
+  | Observer | Mean | Scatter of one-minute means | 95% of minutes within | Range |
+  |---|---|---|---|---|
+  | Intel i210, untagged network | −16 ns | 19 ns | 39 ns of the mean | −87 to +44 ns |
+  | Intel i226, on the VLAN | +5 ns | 23 ns | 46 ns of the mean | −82 to +58 ns |
+  | The [ESP32 clock](https://github.com/dniminenn/esp32-ntp), on the VLAN | −6 ns | 25 ns | 48 ns of the mean | −90 to +69 ns |
+
+  Each clock has its own GPS receiver. The other three agree with each other better
+  than with this board: 11 to 15 ns of scatter between them. Hour by hour the first
+  observer's scatter ran from 6 to 26 ns, 11 ns in the middle. The same observer in
+  basic mode read −16 ns with 20 ns of scatter, −94 to +57 ns.
+- **Excursions:** twice in the long run, for 35 and 45 minutes, the board sat about
+  40 ns behind its own mean, the first observer's reading reaching −87 ns, and all
+  three observers saw it at once. The pulse fit, the path delay and the bridge between the two counters did not
+  move, and the count of satellites in use fell during the first. That points at the
+  receiver's time solution, but the cause is not established. Outside those minutes
+  the three scatters are 16, 19 and 21 ns.
+- **Stability:** the error does not build up. The Allan deviation of the first
+  observer's minute means, the observer's own noise included, falls from 1.1e-10 at
+  one minute to 2.4e-11 at 16 minutes, 1.0e-11 at one hour and 2.5e-12 at four hours.
+- **What the fit and the edge message bought:** over half an hour before them the
+  first observer saw 15 ns of scatter over a range of 72 ns, and over the half hour
+  after, 7 ns over 34 ns.
+- **As an observer:** over the long run the board read the same three clocks at
+  +14, −23 and +5 ns with 19, 24 and 24 ns of scatter, the first the mirror image of
+  what that clock read of the board.
 - **Holdover:** 200 s without pulses, through a retune the table had not seen: +95 to
   −300 ns against another GPS clock, locked again within 10 s.
 
@@ -127,6 +149,7 @@ One board, a NEO-M8N, a 100 Mb link through unmanaged switches.
 - The calibration is one number from one network. How it divides between receive and
   transmit is not known, so the round-trip delay a client computes is off by a constant.
 - PTP is untagged only. Each network has one static IPv4 address.
-- No run longer than a few minutes has been analysed yet, for accuracy or for holdover.
+- Holdover has not been run for longer than 200 s.
+- The cause of the excursions in served time is not established.
 
 [Hardware](hardware.md) | [Operation](operation.md) | [README](../README.md)
