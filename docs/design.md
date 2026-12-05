@@ -23,6 +23,17 @@ the last 32 pulses, so any count of the 200 MHz counter reads as time. A constan
 between that counter and the CPTS counter, measured once a second, does the same for
 packet stamps.
 
+The fit is a line and the bend the line leaves in its residuals, and the served time
+runs on from the newest pulse along the curve's tangent. A line alone trails a crystal
+whose rate is moving, by the drift times 85 s squared: 8.5 ns for each tenth of a part
+in 1e9 per second, which a board warming or cooling reaches easily.
+
+The receiver can put an edge only on its own 48 MHz clock, up to 10 ns from the second
+it marks, and that error can sit on one side for minutes. UBX-TIM-TP says before each
+pulse how far off its edge will be. `tb.c` pairs the message with its pulse by time of
+week and the fit takes the pulse where it should have been. A pulse without its message
+is used as it came.
+
 The receiver is listened to at 115200 baud. If it sends nothing recognisable there
 for five seconds the firmware tries 9600, the speed of a receiver that lost its
 settings, and goes back and forth until it hears messages. If messages arrive without
@@ -93,19 +104,21 @@ loaded at start.
 
 One board, a NEO-M8N, a 100 Mb link through unmanaged switches.
 
-- **Pulse fit:** 7 to 20 ns RMS residual.
+- **Pulse fit:** 1.4 to 6.5 ns RMS residual, 2.7 ns in the middle, with every pulse
+  taken where the receiver says it should have been. Without that, 7 to 20 ns.
 - **Timed write:** PRU1's write lands 153 to 162 ns after its target, with no outlier
   in 1,218 samples.
 - **Basic replies:** the transmission starts within 2 to 3 ns RMS of the time written
   in the reply. In the last runs every primed reply started on its grid point.
-- **Served time:** two GPS clocks with hardware time stamps, one on the untagged
-  network and one on the VLAN, read the calibrated board within 45 ns of themselves
-  over half an hour: the one-minute means wander between +30 and −45 ns, by tens of
-  nanoseconds over minutes, with no restart or link change in between. They read each
-  other within 27 ns. Each clock has its own GPS receiver; which of them moves is not
-  established.
-- **As an observer:** half an hour into a run the board read three other GPS clocks
-  at +37 to +42 ns, the mirror image of what they read of it at that moment.
+- **Served time:** a GPS clock with hardware time stamps on the untagged network read
+  the calibrated board over half an hour at −27 ns, its one-minute means between −43
+  and −9 ns with 7 ns of scatter. With a line for a fit and no edge message the same
+  clock had seen 15 ns of scatter over a range of 72 ns. A second GPS clock, on the
+  VLAN, stepped 40 ns against both of them in that half hour and resolves less. Each
+  clock has its own GPS receiver. What is left is slow, about 20 ns over a few
+  minutes, and its cause is not established.
+- **As an observer:** over the same half hour the board read that clock at +26 ns,
+  the mirror image of what it read of the board.
 - **Holdover:** 200 s without pulses, through a retune the table had not seen: +95 to
   −300 ns against another GPS clock, locked again within 10 s.
 

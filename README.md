@@ -24,12 +24,13 @@ back to the Linux install on the same card.
 
 One board, a NEO-M8N, 100 Mb through unmanaged switches:
 
-- **Pulse fit:** 7 to 20 ns RMS residual of the GPS pulses against the fitted clock.
+- **Pulse fit:** 1.4 to 6.5 ns RMS residual of the GPS pulses against the fitted clock,
+  each pulse taken where the receiver's UBX-TIM-TP says it should have been.
 - **Transmit timing:** a basic NTP reply starts onto the wire within 2 to 3 ns RMS of
   the transmit time written in it.
-- **Served time:** two other GPS clocks with hardware time stamps read the calibrated
-  board within 45 ns of themselves over half an hour, one-minute means wandering between
-  +30 and −45 ns.
+- **Served time:** another GPS clock with hardware time stamps read the calibrated
+  board at −27 ns over half an hour, its one-minute means between −43 and −9 ns with
+  7 ns of scatter.
 - **Holdover:** 200 s without GPS pulses, through a DS3231 retune it had not learned,
   stayed within +95 to -300 ns of another GPS clock.
 
